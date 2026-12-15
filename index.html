@@ -1389,6 +1389,52 @@
       background: #fef3f2 !important;
       color: #7f1d1d;
     }
+    
+    .km-hide-check {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--text);
+      cursor: pointer;
+      user-select: none;
+    }
+    .km-hide-check input {
+      width: 16px;
+      height: 16px;
+      margin: 0;
+      cursor: pointer;
+      accent-color: var(--red);
+    }
+    .km-hide-check.checked {
+      background: var(--red-light);
+      border-color: #fca5a5;
+      color: var(--red);
+    }
+    tr.auto-milk-row td {
+      background: #fffbeb !important;
+      border-bottom: 1px solid #f5d08a;
+    }
+    .milk-cost-banner {
+      background: #fffbeb;
+      border: 1px solid #f5d08a;
+      border-left: 4px solid var(--amber);
+      border-radius: 9px;
+      padding: 10px 13px;
+      margin-bottom: 12px;
+      font-size: 0.83rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
     .basket-card.is-hidden-basket {
       background: #fef3f2;
       border-color: #fca5a5;
@@ -2546,6 +2592,10 @@ function getDefaultState() {
       { date: "2026-11-10", item: "Sajtkultúra (mezofil/termofil)", qty: 5, unitPrice: 1400, note: "Magyar Sajtkészítők" },
       { date: "2026-11-25", item: "Joghurtos / Tejfölös pohár", qty: 100, unitPrice: 55, note: "Csomagolóanyag" }
     ],
+    procRawPrices: {
+      "Nyers tehéntej": 350,
+      "Kecsketej": 600
+    },
     productPrices: {
       "Nyers tehéntej": 550,
       "Kecsketej": 900,
@@ -2834,6 +2884,7 @@ function migrateState(raw) {
   if (!Array.isArray(s.procLog)) s.procLog = def.procLog;
   if (!Array.isArray(s.procInv)) s.procInv = def.procInv;
   if (!Array.isArray(s.procPurchases)) s.procPurchases = def.procPurchases;
+  if (!s.procRawPrices || typeof s.procRawPrices !== "object") s.procRawPrices = Object.assign({}, def.procRawPrices);
   if (!s.productPrices || typeof s.productPrices !== "object") s.productPrices = def.productPrices;
   if (!Array.isArray(s.basketTemplates)) s.basketTemplates = def.basketTemplates;
   if (!Array.isArray(s.sales)) s.sales = def.sales;
@@ -3094,7 +3145,8 @@ function buildYearArchiveEntry(yr) {
   });
 
   const procRows = (state.processing || []).filter(p => inYear(p.date));
-  const procMilkL = procRows.filter(p => p.cat === "Tejfeldolgozás").reduce((a, b) => a + (Number(b.rawQty) || 0), 0);
+  const procMilkL = procRows.filter(p => isMilkRawMaterial(p.raw, p.cat)).reduce((a, b) => a + (Number(b.rawQty) || 0), 0);
+  const procMilkCostFt = procRows.reduce((a, p) => a + getBatchRawCost(p), 0);
   const salesRows = (state.sales || []).filter(s => inYear(s.date));
   const salesRevFt = salesRows.reduce((a, b) => a + (Number(b.qty) || 0) * (Number(b.unitPrice) || 0), 0);
   const salesPaidFt = salesRows.filter(s => s.status === "Fizetve").reduce((a, b) => a + (Number(b.qty) || 0) * (Number(b.unitPrice) || 0), 0);
@@ -3126,6 +3178,7 @@ function buildYearArchiveEntry(yr) {
       harvestTotals: Object.values(harvMap),
       procBatchCount: procRows.length,
       procMilkL: Math.round(procMilkL * 10) / 10,
+      procMilkCostFt: Math.round(procMilkCostFt),
       salesCount: salesRows.length,
       salesRevFt: Math.round(salesRevFt),
       salesPaidFt: Math.round(salesPaidFt),
@@ -3176,6 +3229,115 @@ function archiveCurrentYearOnly() {
   scheduleSave();
   renderAll();
   alert(`A ${yr}-os év összesítője elmentve / frissítve az Archívum fülön!`);
+}
+
+
+// ============================================================================
+// AUTOMATIC RAW MILK COST & INTERNAL TRANSFER PRICING HELPERS
+// ============================================================================
+function isMilkRawMaterial(rawName, cat) {
+  const r = String(rawName || "").trim().toLowerCase();
+  const c = String(cat || "").trim().toLowerCase();
+  return r.includes("tej") || c.includes("tejfeldolgozás");
+}
+
+function getMilkRawUnitPrice(rawName) {
+  const key = String(rawName || "").trim();
+  if (!key) return 0;
+  if (state.procRawPrices && state.procRawPrices[key] !== undefined && state.procRawPrices[key] !== "") {
+    return Math.max(0, Number(state.procRawPrices[key]) || 0);
+  }
+  const low = key.toLowerCase();
+  if (state.procRawPrices) {
+    const foundKey = Object.keys(state.procRawPrices).find(k => k.toLowerCase() === low);
+    if (foundKey !== undefined) return Math.max(0, Number(state.procRawPrices[foundKey]) || 0);
+  }
+  if (low.includes("kecske")) return 600;
+  if (low.includes("tej")) return 350;
+  return 0;
+}
+
+function setMilkRawUnitPrice(rawName, newPrice) {
+  const key = String(rawName || "").trim();
+  if (!key) return;
+  if (!state.procRawPrices || typeof state.procRawPrices !== "object") state.procRawPrices = {};
+  state.procRawPrices[key] = Math.max(0, Number(newPrice) || 0);
+  scheduleSave();
+  renderAll();
+}
+
+function copyRetailPriceToMilkCost(rawName) {
+  const retail = Number((state.productPrices || {})[rawName]) || 0;
+  if (retail <= 0) {
+    alert(`A(z) "${rawName}" termékhez még nincs megadva eladási ár az Értékesítés fülön.`);
+    return;
+  }
+  setMilkRawUnitPrice(rawName, retail);
+}
+
+function getBatchRawCost(p) {
+  if (!p) return 0;
+  const rawName = String(p.raw || "").trim();
+  if (!rawName) return 0;
+  const hasExplicit = state.procRawPrices && state.procRawPrices[rawName] !== undefined;
+  if (!isMilkRawMaterial(rawName, p.cat) && !hasExplicit) return 0;
+  return (Number(p.rawQty) || 0) * getMilkRawUnitPrice(rawName);
+}
+
+function getBatchFullCostBreakdown(p) {
+  const rawCost = getBatchRawCost(p);
+  const logs = (state.procLog || []).filter(l => l.batch && l.batch === p.batch);
+  const laborCost = logs.reduce((a, l) => a + getWorkLaborCost(l), 0);
+  const auxCost = logs.reduce((a, l) => {
+    if (!l.item || !l.qty) return a;
+    const inv = (state.procInv || []).find(i => i.name === l.item);
+    return a + (Number(l.qty) || 0) * (inv ? (Number(inv.unitPrice) || 0) : 0);
+  }, 0);
+  const totalCost = rawCost + laborCost + auxCost;
+  const prodQty = Number(p.prodQty) || 0;
+  const unitCost = prodQty > 0 ? totalCost / prodQty : 0;
+  return { rawCost, laborCost, auxCost, totalCost, unitCost };
+}
+
+function getProcessingRawMilkSummary(yearFilter = null) {
+  const yrStr = yearFilter ? String(yearFilter) : null;
+  const map = {};
+
+  // Always include milk raw categories defined in animalProdCols
+  (state.animalProdCols || []).forEach(col => {
+    const cat = String(col.rawCategory || col.label || "").trim();
+    if (cat && isMilkRawMaterial(cat, "")) {
+      if (!map[cat]) {
+        map[cat] = { name: cat, unit: col.unit || "L", qty: 0, unitPrice: getMilkRawUnitPrice(cat), totalCost: 0, batchCount: 0 };
+      }
+    }
+  });
+
+  // Sum all milk batches in state.processing
+  (state.processing || []).forEach(p => {
+    if (yrStr && !(typeof p.date === "string" && p.date.startsWith(yrStr))) return;
+    const rawName = String(p.raw || "").trim();
+    if (!rawName) return;
+    const hasExplicit = state.procRawPrices && state.procRawPrices[rawName] !== undefined;
+    if (!isMilkRawMaterial(rawName, p.cat) && !hasExplicit) return;
+    if (!map[rawName]) {
+      map[rawName] = { name: rawName, unit: p.rawUnit || "L", qty: 0, unitPrice: getMilkRawUnitPrice(rawName), totalCost: 0, batchCount: 0 };
+    }
+    const q = Number(p.rawQty) || 0;
+    map[rawName].qty += q;
+    map[rawName].batchCount += 1;
+  });
+
+  let totalQty = 0, totalCost = 0;
+  const items = Object.values(map).map(it => {
+    it.unitPrice = getMilkRawUnitPrice(it.name);
+    it.totalCost = it.qty * it.unitPrice;
+    totalQty += it.qty;
+    totalCost += it.totalCost;
+    return it;
+  });
+
+  return { items, totalQty, totalCost };
 }
 
 // ============================================================================
@@ -3472,19 +3634,20 @@ function computeFinanceData(yr) {
     labor: 0,
     opex: 0,
     capex: 0,
+    milkTransfer: 0,
     cashExp: 0,
     totalExp: 0,
     net: 0,
     cum: 0
   }));
 
-  // Per-sector monthly actuals: rev, opex, capex, labor, hours
+  // Per-sector monthly actuals: rev, opex, capex, labor, hours + internal milk transfer
   const bySector = {};
   FINANCE_SECTORS.forEach(sec => {
     bySector[sec] = {
       name: sec,
-      months: Array.from({ length: 12 }, () => ({ rev: 0, opex: 0, capex: 0, labor: 0, hours: 0, totalExp: 0, net: 0 })),
-      rev: 0, opex: 0, capex: 0, labor: 0, hours: 0, totalExp: 0, net: 0
+      months: Array.from({ length: 12 }, () => ({ rev: 0, opex: 0, capex: 0, labor: 0, hours: 0, milkRawCost: 0, milkInternalRev: 0, totalExp: 0, net: 0 })),
+      rev: 0, opex: 0, capex: 0, labor: 0, hours: 0, milkRawCost: 0, milkInternalRev: 0, totalExp: 0, net: 0
     };
   });
 
@@ -3622,6 +3785,20 @@ function computeFinanceData(yr) {
     }
   });
 
+  // 6. Automatic Raw Milk Internal Transfer: Állattenyésztés (+rev) -> Feldolgozás (-OPEX)
+  // Cancels out to 0 Ft on total farm cash-flow so cash balance is never double-counted!
+  (state.processing || []).filter(p => inYr(p.date)).forEach(p => {
+    const mi = monthIdx(p.date);
+    const milkCost = getBatchRawCost(p);
+    if (mi >= 0 && milkCost > 0) {
+      months[mi].milkTransfer += milkCost;
+      addActual(mi, "Feldolgozás", "opex", milkCost);
+      addActual(mi, "Feldolgozás", "milkRawCost", milkCost);
+      addActual(mi, "Állattenyésztés", "rev", milkCost);
+      addActual(mi, "Állattenyésztés", "milkInternalRev", milkCost);
+    }
+  });
+
   // Finalize sector totals
   FINANCE_SECTORS.forEach(sec => {
     const sObj = bySector[sec];
@@ -3633,6 +3810,8 @@ function computeFinanceData(yr) {
       sObj.capex += m.capex;
       sObj.labor += m.labor;
       sObj.hours += m.hours;
+      sObj.milkRawCost += m.milkRawCost;
+      sObj.milkInternalRev += m.milkInternalRev;
       sObj.totalExp += m.totalExp;
       sObj.net += m.net;
     });
@@ -3640,7 +3819,7 @@ function computeFinanceData(yr) {
 
   const cfPlan = ensureCashflowYear(state, yr);
   let running = Number(cfPlan.openingBalance) || 0;
-  const totals = { rev: 0, feed: 0, garden: 0, proc: 0, opMach: 0, labor: 0, opex: 0, capex: 0, cashExp: 0, totalExp: 0, net: 0 };
+  const totals = { rev: 0, feed: 0, garden: 0, proc: 0, opMach: 0, labor: 0, opex: 0, capex: 0, milkTransfer: 0, cashExp: 0, totalExp: 0, net: 0 };
   months.forEach(row => {
     row.cashExp = row.feed + row.garden + row.proc + row.opMach;
     row.totalExp = row.opex + row.capex;
@@ -3655,6 +3834,7 @@ function computeFinanceData(yr) {
     totals.labor += row.labor;
     totals.opex += row.opex;
     totals.capex += row.capex;
+    totals.milkTransfer += row.milkTransfer;
     totals.cashExp += row.cashExp;
     totals.totalExp += row.totalExp;
     totals.net += row.net;
@@ -3672,8 +3852,8 @@ function computeFinanceData(yr) {
     totals,
     bySector,
     sectors: {
-      livestock: { hours: lsSec.hours, labor: lsSec.labor, rev: lsSec.rev, opex: lsSec.opex, capex: lsSec.capex, costNoLabor: lsSec.totalExp - lsSec.labor, cost: lsSec.totalExp, net: lsSec.net, rate: lsSec.hours > 0 ? (lsSec.rev - (lsSec.opex - lsSec.labor)) / lsSec.hours : null },
-      processing: { hours: prSec.hours, labor: prSec.labor, rev: prSec.rev, opex: prSec.opex, capex: prSec.capex, costNoLabor: prSec.totalExp - prSec.labor, cost: prSec.totalExp, net: prSec.net, rate: prSec.hours > 0 ? (prSec.rev - (prSec.opex - prSec.labor)) / prSec.hours : null },
+      livestock: { hours: lsSec.hours, labor: lsSec.labor, rev: lsSec.rev, milkInternalRev: lsSec.milkInternalRev, opex: lsSec.opex, capex: lsSec.capex, costNoLabor: lsSec.totalExp - lsSec.labor, cost: lsSec.totalExp, net: lsSec.net, rate: lsSec.hours > 0 ? (lsSec.rev - (lsSec.opex - lsSec.labor)) / lsSec.hours : null },
+      processing: { hours: prSec.hours, labor: prSec.labor, rev: prSec.rev, milkRawCost: prSec.milkRawCost, opex: prSec.opex, capex: prSec.capex, costNoLabor: prSec.totalExp - prSec.labor, cost: prSec.totalExp, net: prSec.net, rate: prSec.hours > 0 ? (prSec.rev - (prSec.opex - prSec.labor)) / prSec.hours : null },
       garden: { hours: gdSec.hours, labor: gdSec.labor, rev: gdSec.rev, opex: gdSec.opex, capex: gdSec.capex, costNoLabor: gdSec.totalExp - gdSec.labor, cost: gdSec.totalExp, net: gdSec.net, rate: gdSec.hours > 0 ? (gdSec.rev - (gdSec.opex - gdSec.labor)) / gdSec.hours : null },
       allLoggedHours: lsSec.hours + prSec.hours + gdSec.hours
     }
@@ -6552,6 +6732,7 @@ function renderProcessing() {
 function renderProcBatchesAndBalance() {
   const rawBal = getRawMaterialBalance();
   const soldMap = getSoldByProductMap();
+  const milkSum = getProcessingRawMilkSummary(null);
   const cats = ["Tejfeldolgozás", "Húsfeldolgozás", "Zöldség/Gyümölcs tartósítás", "Tészta / Pékség", "Sör / Cefre", "Egyéb"];
   const stats = ["Érlelés alatt", "Kész / Raktáron", "Értékesítve", "Saját fogyasztás"];
 
@@ -6575,9 +6756,32 @@ function renderProcBatchesAndBalance() {
     </tr>`;
   }).join("");
 
+  // Automatic Raw Milk Cost Table (Freely Priced & Reconciled)
+  const milkCostRows = milkSum.items.map(it => {
+    const retailP = Number((state.productPrices || {})[it.name]) || 0;
+    return `<tr class="auto-milk-row">
+      <td><b>🥛 ${esc(it.name)}</b> <span class="badge badge-warn" style="margin-left:4px;">Automatikus alapanyag sor</span></td>
+      <td class="num"><b>${fmt(it.qty, 1)} ${esc(it.unit)}</b> <span class="hint">(${it.batchCount} tétel)</span></td>
+      <td style="width:165px;">
+        <div style="display:flex; gap:4px; align-items:center;">
+          <input type="number" step="10" min="0" data-raw="${esc(it.name)}" value="${it.unitPrice}" onchange="setMilkRawUnitPrice(this.dataset.raw, this.value)" />
+          <span class="hint" style="white-space:nowrap;">Ft/${esc(it.unit)}</span>
+        </div>
+      </td>
+      <td class="num"><b style="color:var(--terra); font-size:0.94rem;">${fmt(it.totalCost, 0)} Ft</b></td>
+      <td>
+        <span class="hint">🐄 Állattenyésztés (+${fmt(it.totalCost, 0)} Ft) → 🧀 Feldolgozás (−${fmt(it.totalCost, 0)} Ft OPEX)</span>
+      </td>
+      <td class="center">
+        ${retailP > 0 ? `<button class="btn btn-sm" data-raw="${esc(it.name)}" title="Átveszi a külső eladási árat (${fmt(retailP,0)} Ft)" onclick="copyRetailPriceToMilkCost(this.dataset.raw)">↺ Eladási ár (${fmt(retailP,0)} Ft)</button>` : '<span class="hint">—</span>'}
+      </td>
+    </tr>`;
+  }).join("");
+
   const rawDatalist = `<datalist id="rawMaterialOptions">${rawBal.map(r => `<option value="${esc(r.name)}"></option>`).join("")}<option value="Sertéshús (vegyes)"></option></datalist>`;
 
   const usedByProd = {};
+  let totBatchRawCost = 0;
   const procRows = state.processing.map((p, idx) => {
     const yld = p.rawQty > 0 ? (p.prodQty / p.rawQty) * 100 : 0;
     const ratio = p.prodQty > 0 ? (p.rawQty / p.prodQty) : 0;
@@ -6586,20 +6790,24 @@ function renderProcBatchesAndBalance() {
     const batchSold = Math.min(Number(p.prodQty) || 0, Math.max(0, totSold - prevAlloc));
     usedByProd[p.prod] = prevAlloc + batchSold;
     const batchRem = Math.max(0, (Number(p.prodQty) || 0) - batchSold);
+    const cb = getBatchFullCostBreakdown(p);
+    totBatchRawCost += cb.rawCost;
+    const costTooltip = `Alapanyag: ${fmt(cb.rawCost,0)} Ft | Munkadíj: ${fmt(cb.laborCost,0)} Ft | Segédanyag: ${fmt(cb.auxCost,0)} Ft | Össz.: ${fmt(cb.totalCost,0)} Ft`;
 
     return `<tr>
       <td><input type="text" value="${esc(p.batch)}" onchange="state.processing[${idx}].batch=this.value;scheduleSave();renderProcLog();" /></td>
-      <td><input type="date" value="${p.date}" onchange="state.processing[${idx}].date=this.value;scheduleSave();" /></td>
+      <td><input type="date" value="${p.date}" onchange="state.processing[${idx}].date=this.value;scheduleSave();renderAll();" /></td>
       <td><input type="date" value="${p.readyDate || ""}" title="Tervezett készre érés dátuma (riasztás az Áttekintésben)" onchange="state.processing[${idx}].readyDate=this.value;scheduleSave();renderDashboard();" /></td>
-      <td><select onchange="state.processing[${idx}].cat=this.value;scheduleSave();renderDashboard();">${cats.map(c => `<option ${p.cat===c?'selected':''}>${c}</option>`).join("")}</select></td>
+      <td><select onchange="state.processing[${idx}].cat=this.value;scheduleSave();renderAll();">${cats.map(c => `<option ${p.cat===c?'selected':''}>${c}</option>`).join("")}</select></td>
       <td><input type="text" list="rawMaterialOptions" value="${esc(p.raw)}" onchange="state.processing[${idx}].raw=this.value;scheduleSave();renderAll();" /></td>
       <td><input type="number" step="0.5" value="${p.rawQty}" onchange="state.processing[${idx}].rawQty=+this.value;scheduleSave();renderAll();" /></td>
       <td><input type="text" style="width:46px;" value="${esc(p.rawUnit)}" onchange="state.processing[${idx}].rawUnit=this.value;scheduleSave();" /></td>
+      <td class="num" style="color:${cb.rawCost > 0 ? 'var(--terra)' : 'var(--muted)'}; font-weight:${cb.rawCost > 0 ? '700' : '400'};" title="${esc(costTooltip)}">${cb.rawCost > 0 ? fmt(cb.rawCost, 0) + ' Ft' : '—'}</td>
       <td><input type="text" value="${esc(p.prod)}" onchange="state.processing[${idx}].prod=this.value;scheduleSave();renderAll();" /></td>
       <td><input type="number" step="0.1" value="${p.prodQty}" onchange="state.processing[${idx}].prodQty=+this.value;scheduleSave();renderAll();" /></td>
       <td><input type="text" style="width:46px;" value="${esc(p.prodUnit)}" onchange="state.processing[${idx}].prodUnit=this.value;scheduleSave();renderAll();" /></td>
       <td class="num"><b>${fmt(yld, 1)}%</b></td>
-      <td class="num">${fmt(ratio, 2)}</td>
+      <td class="num" title="${esc(costTooltip)}"><b>${cb.unitCost > 0 ? fmt(cb.unitCost, 0) + ' Ft/' + esc(p.prodUnit) : '—'}</b></td>
       <td><select onchange="state.processing[${idx}].status=this.value;scheduleSave();renderAll();">${stats.map(s => `<option ${p.status===s?'selected':''}>${s}</option>`).join("")}</select></td>
       <td class="num">${fmt(batchSold, 1)}</td>
       <td class="num"><b>${fmt(batchRem, 1)} ${esc(p.prodUnit)}</b></td>
@@ -6610,6 +6818,40 @@ function renderProcBatchesAndBalance() {
 
   document.getElementById("pr-batch").innerHTML = `
     ${rawDatalist}
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2>🥛 Automatikus nyerstej alapanyag-költség elszámolás (Összesen: ${fmt(milkSum.totalCost, 0)} Ft)</h2>
+          <span class="hint">A tejfeldolgozási tételekben felhasznált nyerstej automatikusan költségként jelenik meg a <b>Feldolgozás</b> ágazatban (OPEX) és belső bevételként az <b>Állattenyésztésben</b>. A belső elszámolóárat szabadon állíthatod; az összgazdasági Cash-Flow-ban a két oldal kiegyenlíti egymást.</span>
+        </div>
+        <button class="btn btn-sm" onclick="switchTab('finance');switchSub('finance','fn-cashflow');">📈 Pénzügyi összesítő →</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Alapanyag (Nyerstej)</th>
+              <th class="num">Feldolgozott mennyiség</th>
+              <th>Belső elszámolóár (szabadon árazható)</th>
+              <th class="num">Alapanyag költség</th>
+              <th>Ágazati összevezetés</th>
+              <th class="center">Gyors beállítás</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${milkCostRows}
+            <tr class="total-row">
+              <td>NYERSTEJ ALAPANYAG KÖLTSÉG ÖSSZESEN</td>
+              <td class="num">${fmt(milkSum.totalQty, 1)} L</td>
+              <td></td>
+              <td class="num" style="color:var(--terra);">${fmt(milkSum.totalCost, 0)} Ft</td>
+              <td colspan="2" class="hint">Automatikusan bekerül a Feldolgozási költségnaplóba és a Pénzügy / Cash-Flow fülre is.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
     <div class="card">
       <div class="card-header"><h2>📊 Alapanyag-mérleg (Megtermelt vs. Feldolgozott mennyiség)</h2></div>
       <div class="table-wrap">
@@ -6622,7 +6864,7 @@ function renderProcBatchesAndBalance() {
 
     <div class="card">
       <div class="card-header">
-        <h2>🧀 Gyártási és érlelési tételek</h2>
+        <h2>🧀 Gyártási és érlelési tételek (Alapanyag ktg: ${fmt(totBatchRawCost, 0)} Ft)</h2>
         <button class="btn btn-primary" onclick="addProcessingRow()">+ Új gyártási tétel</button>
       </div>
       <div class="table-wrap">
@@ -6630,9 +6872,9 @@ function renderProcBatchesAndBalance() {
           <thead>
             <tr>
               <th>Tételszám</th><th>Gyártás</th><th>Terv. érés</th><th>Kategória</th><th>Alapanyag</th>
-              <th class="num">Alap. menny.</th><th>Me.</th><th>Késztermék neve</th>
+              <th class="num">Alap. menny.</th><th>Me.</th><th class="num">Alapanyag ktg</th><th>Késztermék neve</th>
               <th class="num">Kész menny.</th><th>Me.</th><th class="num">Kihozatal %</th>
-              <th class="num">Alap / 1 kész</th><th>Státusz</th><th class="num">Eladva</th>
+              <th class="num" title="Alapanyag + Munkadíj + Segédanyag / 1 késztermék">Önköltség / 1 kész</th><th>Státusz</th><th class="num">Eladva</th>
               <th class="num">Raktáron</th><th>Megjegyzés</th><th></th>
             </tr>
           </thead>
@@ -6736,6 +6978,17 @@ function renderProcInv() {
     </tr>`;
   }).join("");
 
+  const milkSum = getProcessingRawMilkSummary(null);
+  const autoMilkPurchaseRows = milkSum.items.map(it => `<tr class="auto-milk-row">
+      <td><span class="badge badge-warn">🔄 Automatikus</span></td>
+      <td><b>🥛 ${esc(it.name)}</b> <span class="hint">(Alapanyag – saját gazdaság)</span></td>
+      <td class="num"><b>${fmt(it.qty, 1)} ${esc(it.unit)}</b></td>
+      <td><input type="number" step="10" min="0" data-raw="${esc(it.name)}" value="${it.unitPrice}" onchange="setMilkRawUnitPrice(this.dataset.raw, this.value)" /></td>
+      <td class="num"><b style="color:var(--terra);">${fmt(it.totalCost, 0)} Ft</b></td>
+      <td><span class="hint">Összevezetve: 🐄 Állattenyésztés → 🧀 Feldolgozás (${it.batchCount} gyártási tétel alapján)</span></td>
+      <td class="center"><span class="hint" title="A gyártási tételekből automatikusan számolt alapanyag sor">🔗</span></td>
+    </tr>`).join("");
+
   const itemOpts = (state.procInv || []).map(i => `<option value="${esc(i.name)}">${esc(i.name)}</option>`).join("");
   let totPPurchaseFt = 0;
   const pPurchaseRows = (state.procPurchases || []).map((p, idx) => {
@@ -6751,6 +7004,8 @@ function renderProcInv() {
       <td><button class="btn btn-danger" onclick="state.procPurchases.splice(${idx},1);scheduleSave();renderAll();">✕</button></td>
     </tr>`;
   }).join("");
+
+  const grandProcCostFt = totPPurchaseFt + milkSum.totalCost;
 
   document.getElementById("pr-inv").innerHTML = `
     <div class="card">
@@ -6768,15 +7023,19 @@ function renderProcInv() {
 
     <div class="card">
       <div class="card-header">
-        <h2>🧾 Feldolgozási beszerzési napló (Összesen: ${fmt(totPPurchaseFt, 0)} Ft)</h2>
-        <button class="btn btn-primary" onclick="addProcPurchase()">+ Új beszerzés</button>
+        <div>
+          <h2>🧾 Feldolgozási beszerzési és alapanyag-költség napló (Összesen: ${fmt(grandProcCostFt, 0)} Ft)</h2>
+          <span class="hint">Külső beszerzések: <b>${fmt(totPPurchaseFt, 0)} Ft</b> + Automatikus nyerstej alapanyag: <b>${fmt(milkSum.totalCost, 0)} Ft</b> (az egységár szabadon átírható).</span>
+        </div>
+        <button class="btn btn-primary" onclick="addProcPurchase()">+ Új külső beszerzés</button>
       </div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Dátum</th><th>Tétel</th><th class="num">Mennyiség</th><th class="num">Egységár (Ft)</th><th class="num">Összérték (Ft)</th><th>Megjegyzés</th><th></th></tr></thead>
+          <thead><tr><th>Dátum</th><th>Tétel / Alapanyag</th><th class="num">Mennyiség</th><th class="num">Egységár (Ft)</th><th class="num">Összérték (Ft)</th><th>Megjegyzés</th><th></th></tr></thead>
           <tbody>
+            ${autoMilkPurchaseRows}
             ${pPurchaseRows}
-            <tr class="total-row"><td colspan="4">BESZERZÉSEK ÖSSZESEN</td><td class="num">${fmt(totPPurchaseFt, 0)} Ft</td><td colspan="2"></td></tr>
+            <tr class="total-row"><td colspan="4">FELDOLGOZÁSI ALAPANYAG + BESZERZÉSEK ÖSSZESEN (Nyerstej: ${fmt(milkSum.totalCost, 0)} Ft + Beszerzés: ${fmt(totPPurchaseFt, 0)} Ft)</td><td class="num">${fmt(grandProcCostFt, 0)} Ft</td><td colspan="2"></td></tr>
           </tbody>
         </table>
       </div>
@@ -6864,10 +7123,9 @@ function renderSalesLogAndStock() {
     const defPrice = Number(state.productPrices[pr.name]) || 0;
     const bCls = pr.available <= 0 ? "badge-crit" : (pr.status === "Érlelés alatt" ? "badge-warn" : "badge-ok");
     const isHid = isProductHidden(pr.name);
-    const safeJsName = esc(pr.name).replace(/'/g, "\'");
     return `<tr class="${isHid ? 'hidden-prod-row' : ''}">
       <td class="center" title="Ha bepipálod, ez a termék nem jelenik meg a vásárlói Tanyasi Kamrában">
-        <input type="checkbox" style="width:18px;height:18px;cursor:pointer;accent-color:var(--red);" ${isHid ? "checked" : ""} onchange="setProductHidden('${safeJsName}', this.checked)" />
+        <input type="checkbox" data-prod="${esc(pr.name)}" style="width:18px;height:18px;cursor:pointer;accent-color:var(--red);" ${isHid ? "checked" : ""} onchange="setProductHidden(this.dataset.prod, this.checked)" />
       </td>
       <td>
         <b>${esc(pr.name)}</b>
@@ -6877,7 +7135,7 @@ function renderSalesLogAndStock() {
       <td class="num">${fmt(pr.totalProduced, 1)} ${esc(pr.unit)}</td>
       <td class="num">${fmt(pr.sold, 1)} ${esc(pr.unit)}</td>
       <td class="num"><b>${fmt(pr.available, 1)} ${esc(pr.unit)}</b></td>
-      <td><input type="number" step="50" value="${defPrice}" onchange="state.productPrices['${safeJsName}']=+this.value;scheduleSave();if(typeof kmRenderPreview==='function')kmRenderPreview();" /></td>
+      <td><input type="number" step="50" data-prod="${esc(pr.name)}" value="${defPrice}" onchange="state.productPrices[this.dataset.prod]=+this.value;scheduleSave();if(typeof kmRenderPreview==='function')kmRenderPreview();" /></td>
       <td class="center"><span class="badge ${bCls}">${esc(pr.status)}</span></td>
     </tr>`;
   }).join("");
@@ -7022,14 +7280,13 @@ function renderBasketTemplates() {
     }).join("");
 
     const isHidBasket = isProductHidden(b.name);
-    const safeBasketName = esc(b.name).replace(/'/g, "\'");
     return `<div class="basket-card ${isHidBasket ? 'is-hidden-basket' : ''}">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
         <input type="text" style="font-weight:700;" value="${esc(b.name)}" onchange="updateBasketName(${bIdx},this.value)" />
         <button class="btn btn-danger" onclick="state.basketTemplates.splice(${bIdx},1);scheduleSave();renderAll();">Törlés</button>
       </div>
       <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.78rem; font-weight:600; margin-bottom:8px; cursor:pointer; color:${isHidBasket ? 'var(--red)' : 'var(--muted)'};">
-        <input type="checkbox" style="width:16px;height:16px;accent-color:var(--red);" ${isHidBasket ? 'checked' : ''} onchange="setProductHidden('${safeBasketName}', this.checked)" />
+        <input type="checkbox" data-prod="${esc(b.name)}" style="width:16px;height:16px;accent-color:var(--red);" ${isHidBasket ? 'checked' : ''} onchange="setProductHidden(this.dataset.prod, this.checked)" />
         <span>🙈 Elrejtés a vásárlói Kamrából ${isHidBasket ? '(Rejtve)' : ''}</span>
       </label>
       <div style="display:flex; align-items:center; gap:8px; margin-bottom:10px;">
@@ -8043,12 +8300,14 @@ function renderCashFlowPlanner() {
     const sa = f.bySector[sec];
     const diff = sa.net - sp.net;
     const isSel = cfSelectedSector === sec;
+    const revSub = sa.milkInternalRev > 0 ? `<div class="hint" style="font-size:0.7rem;">ebből 🥛 +${fmt(sa.milkInternalRev,0)} Ft</div>` : "";
+    const opexSub = sa.milkRawCost > 0 ? `<div class="hint" style="font-size:0.7rem;">ebből 🥛 ${fmt(sa.milkRawCost,0)} Ft</div>` : "";
     return `<tr class="sector-row-click" style="${isSel ? 'outline:2px solid var(--green-dark);' : ''}" onclick="cfSelectedSector='${esc(sec)}';renderCashFlowPlanner();">
       <td><b>${sectorIcons[sec] || ""} ${esc(sec)}</b></td>
       <td class="num">${fmt(sp.rev, 0)} Ft</td>
-      <td class="num"><b>${fmt(sa.rev, 0)} Ft</b></td>
+      <td class="num"><b>${fmt(sa.rev, 0)} Ft</b>${revSub}</td>
       <td class="num">${fmt(sp.opex, 0)} Ft</td>
-      <td class="num"><b>${fmt(sa.opex, 0)} Ft</b></td>
+      <td class="num"><b>${fmt(sa.opex, 0)} Ft</b>${opexSub}</td>
       <td class="num">${fmt(sp.capex, 0)} Ft</td>
       <td class="num"><b>${fmt(sa.capex, 0)} Ft</b></td>
       <td class="num ${sp.net >= 0 ? 'cf-pos' : 'cf-neg'}">${fmt(sp.net, 0)} Ft</td>
@@ -8090,18 +8349,26 @@ function renderCashFlowPlanner() {
         <td class="num" style="border-left:2px solid var(--border);"><b>${fmt(scopePlanTot.rev, 0)} Ft</b></td>
       </tr>`;
 
+  const extraMilkRowHtml = cfSelectedSector === "Feldolgozás"
+    ? renderMatrixRow("🥛 Ebből nyerstej alapanyag (auto) – TÉNY", "auto-milk-row", scopeActMonths.map(m => m.milkRawCost || 0), scopeActTot.milkRawCost || 0, fmtPlain, true)
+    : (cfSelectedSector === "Állattenyésztés"
+      ? renderMatrixRow("🥛 Ebből belső nyerstej átadás – TÉNY", "auto-milk-row", scopeActMonths.map(m => m.milkInternalRev || 0), scopeActTot.milkInternalRev || 0, fmtPlain, true)
+      : "");
+
   const matrixBodyHtml = [
     revPlanRow,
     renderMatrixRow("💰 Bevétel – TÉNY", "row-rev", scopeActMonths.map(m => m.rev), scopeActTot.rev, fmtPlain, true),
+    cfSelectedSector === "Állattenyésztés" ? extraMilkRowHtml : "",
     renderMatrixRow("🔧 OPEX (Működési) – TERV", "row-opex", scopePlanMonths.map(m => m.opex), scopePlanTot.opex, fmtPlain, false),
     renderMatrixRow("🔧 OPEX (Működési) – TÉNY", "row-opex", scopeActMonths.map(m => m.opex), scopeActTot.opex, fmtPlain, true),
+    cfSelectedSector === "Feldolgozás" ? extraMilkRowHtml : "",
     renderMatrixRow("🏗️ CAPEX (Beruházás) – TERV", "row-capex", scopePlanMonths.map(m => m.capex), scopePlanTot.capex, fmtPlain, false),
     renderMatrixRow("🏗️ CAPEX (Beruházás) – TÉNY", "row-capex", scopeActMonths.map(m => m.capex), scopeActTot.capex, fmtPlain, true),
     renderMatrixRow("⚖️ Havi Nettó Egyenleg – TERV", "row-net", scopePlanMonths.map(m => m.net), scopePlanTot.net, fmtSigned, true),
     renderMatrixRow("⚖️ Havi Nettó Egyenleg – TÉNY", "row-net", scopeActMonths.map(m => m.net), scopeActTot.net, fmtSigned, true),
     renderMatrixRow("🏦 Halmozott Cash-Flow (Terv)", "row-cum", planCumArr, planCumArr[11], fmtSigned, false),
     renderMatrixRow("🎯 Halmozott Cash-Flow (Tény / Előrejelzés)", "row-cum", forecastCumArr, forecastCumArr[11], fmtSigned, true)
-  ].join("");
+  ].filter(Boolean).join("");
 
   // 3) Itemized Planned Costs List (OPEX & CAPEX)
   const filteredItems = (plan.plannedItems || []).filter(it => {
@@ -8306,7 +8573,7 @@ function renderCashFlowPlanner() {
           <tbody>
             ${sectorSummaryRows}
             <tr class="total-row">
-              <td>🌐 ÖSSZES ÁGAZAT (${yr})</td>
+              <td>🌐 ÖSSZES ÁGAZAT (${yr})${f.totals.milkTransfer > 0 ? `<div class="hint" style="font-weight:500;">🥛 Belső nyerstej átadás (${fmt(f.totals.milkTransfer,0)} Ft) összgazdasági szinten kiegyenlíti egymást</div>` : ""}</td>
               <td class="num">${fmt(pMat.totals.rev, 0)} Ft</td>
               <td class="num">${fmt(f.totals.rev, 0)} Ft</td>
               <td class="num">${fmt(pMat.totals.opex, 0)} Ft</td>
@@ -8370,12 +8637,18 @@ function renderCashFlowAndHourly() {
         </div>
       </div>
 
+      ${f.totals.milkTransfer > 0 ? `<div class="milk-cost-banner">
+        <div><b>🥛 Automatikus nyerstej összevezetés (${yr}):</b> <b>${fmt(f.totals.milkTransfer, 0)} Ft</b> belső alapanyag-átadás (🐄 Állattenyésztésnél bevétel, 🧀 Feldolgozásnál alapanyag OPEX; a teljes gazdaság külső Cash-Flow egyenlegét nem torzítja).</div>
+        <button class="btn btn-sm" onclick="switchTab('processing');switchSub('processing','pr-batch');">⚙️ Nyerstej árazása →</button>
+      </div>` : ""}
       <div class="sector-grid">
         <div class="sector-card" style="border-left-color:var(--terra);">
           <div class="kpi-label">🐄 Állattenyésztés (${yr})</div>
-          <div class="kpi-val">${fmt(l.hours, 1)} óra (${fmt(l.labor, 0)} Ft)</div>
+          <div class="kpi-val">${l.rate !== null ? fmt(l.rate, 0) + " Ft/óra" : fmt(l.hours, 1) + " óra"}</div>
           <div class="kpi-sub">
-            Bevétel: <b>${fmt(l.rev, 0)} Ft</b> | OPEX: <b>${fmt(l.opex, 0)} Ft</b> | CAPEX: <b>${fmt(l.capex, 0)} Ft</b>
+            Munka: <b>${fmt(l.hours, 1)} óra</b> (${fmt(l.labor, 0)} Ft)<br>
+            Bevétel: <b>${fmt(l.rev, 0)} Ft</b>${l.milkInternalRev > 0 ? ` <span style="color:var(--amber);">(ebből 🥛 ${fmt(l.milkInternalRev,0)} Ft)</span>` : ""}<br>
+            OPEX: <b>${fmt(l.opex, 0)} Ft</b> | CAPEX: <b>${fmt(l.capex, 0)} Ft</b>
           </div>
         </div>
 
@@ -8384,7 +8657,7 @@ function renderCashFlowAndHourly() {
           <div class="kpi-val">${p.rate !== null ? fmt(p.rate, 0) + " Ft/óra" : "Nincs munkaóra"}</div>
           <div class="kpi-sub">
             Munka: <b>${fmt(p.hours, 1)} óra</b> (${fmt(p.labor, 0)} Ft) | Bevétel: <b>${fmt(p.rev, 0)} Ft</b><br>
-            OPEX: <b>${fmt(p.opex, 0)} Ft</b> | CAPEX: <b>${fmt(p.capex, 0)} Ft</b>
+            OPEX: <b>${fmt(p.opex, 0)} Ft</b>${p.milkRawCost > 0 ? ` <span style="color:var(--terra);">(ebből 🥛 ${fmt(p.milkRawCost,0)} Ft)</span>` : ""} | CAPEX: <b>${fmt(p.capex, 0)} Ft</b>
           </div>
         </div>
 
@@ -8824,6 +9097,7 @@ function resetDefaults() {
 let kmOrderStatusFilter = "ALL";
 let kmPreviewDateStr = todayStr();
 let kmPreviewOriginFilter = "ALL";
+let kmPreviewVisFilter = "ALL";
 let kmPreviewSearch = "";
 let kmPendingDeleteEvId = null;
 let kmPendingDeleteOrderId = null;
@@ -9360,6 +9634,9 @@ function kmUpdatePreviewDynamic() {
   const q = (kmPreviewSearch || "").trim().toLowerCase();
   const filtered = all.filter(i => {
     if (kmPreviewOriginFilter !== "ALL" && i.origin !== kmPreviewOriginFilter) return false;
+    const isH = hiddenSet.has(i.name.toLowerCase());
+    if (kmPreviewVisFilter === "VISIBLE" && isH) return false;
+    if (kmPreviewVisFilter === "HIDDEN" && !isH) return false;
     if (q && !`${i.name} ${i.subtitle} ${i.origin} ${i.subCat}`.toLowerCase().includes(q)) return false;
     return true;
   });
@@ -9422,9 +9699,10 @@ function kmUpdatePreviewDynamic() {
           <b style="color:var(--green-dark);">${item.price > 0 ? fmt(item.price, 0) + " Ft" : "Ár egyeztetés"}</b> <span class="hint">/ ${esc(item.unit)}</span>
           <div class="hint">${item.isBasket ? "Előrendelhető" : `${fmt(item.available, item.unit === "db" ? 0 : 1)} ${esc(item.unit)} elérhető`}</div>
         </div>
-        <button class="btn btn-sm ${isHidden ? '' : 'btn-primary'}" onclick="kmToggleHideProduct('${esc(item.name)}')">
-          ${isHidden ? "🙈 Elrejtve (Mutatás)" : "👁️ Látható (Elrejtés)"}
-        </button>
+        <label class="km-hide-check ${isHidden ? 'checked' : ''}" title="Pipáld be, ha nem szeretnéd, hogy a termék megjelenjen a vásárlói Kamra felületén">
+          <input type="checkbox" data-prod="${esc(item.name)}" ${isHidden ? 'checked' : ''} onchange="setProductHidden(this.dataset.prod, this.checked)" />
+          <span>${isHidden ? "🙈 Elrejtve a Kamrából" : "Elrejtés a Kamrából"}</span>
+        </label>
       </div>
     </div>`;
   }).join("");
@@ -9446,7 +9724,7 @@ function kmRenderPreview() {
       <div class="kpi-card">
         <div class="kpi-label">Portálon látható / Elrejtett</div>
         <div class="kpi-val" id="kmKpiVis">—</div>
-        <div class="kpi-sub">A kártyák gombjával azonnal elrejthető a vevők elől</div>
+        <div class="kpi-sub">A kártyák jelölőnégyzetével szabadon elrejthető a vevők elől</div>
       </div>
       <div class="kpi-card blue">
         <div class="kpi-label">Készleten (vásárlóknak)</div>
@@ -9485,6 +9763,11 @@ function kmRenderPreview() {
           <button class="btn btn-sm ${kmPreviewOriginFilter==='ALL'?'btn-primary':''}" onclick="kmPreviewOriginFilter='ALL';kmRenderPreview();">🌐 Mindkettő</button>
           <button class="btn btn-sm ${kmPreviewOriginFilter==='Állati eredetű'?'btn-primary':''}" onclick="kmPreviewOriginFilter='Állati eredetű';kmRenderPreview();">🐄 Állati</button>
           <button class="btn btn-sm ${kmPreviewOriginFilter==='Növényi eredetű'?'btn-primary':''}" onclick="kmPreviewOriginFilter='Növényi eredetű';kmRenderPreview();">🌱 Növényi</button>
+          <select style="width:auto; min-width:125px;" onchange="kmPreviewVisFilter=this.value;kmUpdatePreviewDynamic();">
+            <option value="ALL" ${kmPreviewVisFilter==='ALL'?'selected':''}>Minden állapot</option>
+            <option value="VISIBLE" ${kmPreviewVisFilter==='VISIBLE'?'selected':''}>👁️ Csak láthatók</option>
+            <option value="HIDDEN" ${kmPreviewVisFilter==='HIDDEN'?'selected':''}>🙈 Csak elrejtettek</option>
+          </select>
           <button class="btn btn-sm" id="kmUnhideAllBtn" style="display:${(state.hiddenProducts||[]).length>0?'inline-flex':'none'};" onclick="unhideAllProducts()">👁️ Összes megjelenítése</button>
           <input type="text" id="kmPreviewSearchInp" style="width:190px;" value="${esc(kmPreviewSearch)}" placeholder="🔍 Keresés..." oninput="kmOnPreviewSearchInput(this)" />
         </div>
