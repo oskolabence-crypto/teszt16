@@ -1385,6 +1385,16 @@
 
     
     /* Integrált Kamra (Gazda mód) stílusok */
+    tr.hidden-prod-row td {
+      background: #fef3f2 !important;
+      color: #7f1d1d;
+    }
+    .basket-card.is-hidden-basket {
+      background: #fef3f2;
+      border-color: #fca5a5;
+      border-style: dashed;
+    }
+
     .km-two-col {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2051,6 +2061,19 @@ function doPost(e) {
         }
         if (Array.isArray(current.customerOrders)) {
           current.customerOrders.forEach(o => { if (o.id === payload.orderId) o.status = payload.status; });
+        }
+      } else if (payload.action === "delete_order" && payload.orderId) {
+        if (Array.isArray(current.sales)) {
+          current.sales = current.sales.filter(s => !(
+            (s.orderId && s.orderId === payload.orderId) ||
+            (s.details && s.details.indexOf(payload.orderId) !== -1)
+          ));
+        }
+        if (Array.isArray(current.customerOrders)) {
+          current.customerOrders = current.customerOrders.filter(o => o.id !== payload.orderId);
+        }
+        if (Array.isArray(current.customers)) {
+          current.customers = current.customers.filter(c => !(c.name && c.name.indexOf("(" + payload.orderId + ")") !== -1));
         }
       } else if (payload.action === "surplus_vote" && payload.crop && payload.option) {
         if (!current.surplusVotes) current.surplusVotes = {};
@@ -6785,19 +6808,76 @@ function renderSales() {
   renderOstermeloSummary();
 }
 
+function isProductHidden(prodName) {
+  const low = String(prodName || "").trim().toLowerCase();
+  return (state.hiddenProducts || []).some(x => String(x || "").trim().toLowerCase() === low);
+}
+
+function setProductHidden(prodName, hide) {
+  if (!Array.isArray(state.hiddenProducts)) state.hiddenProducts = [];
+  const clean = String(prodName || "").trim();
+  const low = clean.toLowerCase();
+  const idx = state.hiddenProducts.findIndex(x => String(x || "").trim().toLowerCase() === low);
+  if (hide && idx < 0) {
+    state.hiddenProducts.push(clean);
+    if (typeof kmShowToast === "function") kmShowToast(`„${clean}” elrejtve a vásárlói Kamrából.`, "warn");
+  } else if (!hide && idx >= 0) {
+    state.hiddenProducts.splice(idx, 1);
+    if (typeof kmShowToast === "function") kmShowToast(`„${clean}” újra látható a vásárlói Kamrában.`, "ok");
+  }
+  scheduleSave();
+  renderSalesLogAndStock();
+  renderBasketTemplates();
+  if (typeof kmRenderPreview === "function") kmRenderPreview();
+}
+
+function unhideAllProducts() {
+  state.hiddenProducts = [];
+  scheduleSave();
+  renderSalesLogAndStock();
+  renderBasketTemplates();
+  if (typeof kmRenderPreview === "function") kmRenderPreview();
+  if (typeof kmShowToast === "function") kmShowToast("Minden elrejtett termék újra látható a Kamrában!", "ok");
+}
+
+function deleteSaleRow(idx) {
+  const row = (state.sales || [])[idx];
+  if (!row) return;
+  const oid = row.orderId || "";
+  state.sales.splice(idx, 1);
+  if (oid && Array.isArray(state.customerOrders)) {
+    const stillExists = (state.sales || []).some(s => s.orderId === oid || String(s.details || "").includes(oid));
+    if (!stillExists) {
+      state.customerOrders = state.customerOrders.filter(o => o.id !== oid);
+    }
+  }
+  scheduleSave();
+  renderAll();
+  if (typeof kmShowToast === "function") kmShowToast("Értékesítési tétel törölve.", "ok");
+}
+
 function renderSalesLogAndStock() {
   const products = getSellableProducts();
+  const hiddenCount = (state.hiddenProducts || []).length;
 
   const stockRows = products.map(pr => {
     const defPrice = Number(state.productPrices[pr.name]) || 0;
     const bCls = pr.available <= 0 ? "badge-crit" : (pr.status === "Érlelés alatt" ? "badge-warn" : "badge-ok");
-    return `<tr>
-      <td><b>${esc(pr.name)}</b></td>
+    const isHid = isProductHidden(pr.name);
+    const safeJsName = esc(pr.name).replace(/'/g, "\'");
+    return `<tr class="${isHid ? 'hidden-prod-row' : ''}">
+      <td class="center" title="Ha bepipálod, ez a termék nem jelenik meg a vásárlói Tanyasi Kamrában">
+        <input type="checkbox" style="width:18px;height:18px;cursor:pointer;accent-color:var(--red);" ${isHid ? "checked" : ""} onchange="setProductHidden('${safeJsName}', this.checked)" />
+      </td>
+      <td>
+        <b>${esc(pr.name)}</b>
+        ${isHid ? ' <span class="badge badge-crit" style="margin-left:4px;">🙈 Rejtve</span>' : ''}
+      </td>
       <td><span class="hint">${esc(pr.source)}</span></td>
       <td class="num">${fmt(pr.totalProduced, 1)} ${esc(pr.unit)}</td>
       <td class="num">${fmt(pr.sold, 1)} ${esc(pr.unit)}</td>
       <td class="num"><b>${fmt(pr.available, 1)} ${esc(pr.unit)}</b></td>
-      <td><input type="number" step="50" value="${defPrice}" onchange="state.productPrices['${esc(pr.name)}']=+this.value;scheduleSave();" /></td>
+      <td><input type="number" step="50" value="${defPrice}" onchange="state.productPrices['${safeJsName}']=+this.value;scheduleSave();if(typeof kmRenderPreview==='function')kmRenderPreview();" /></td>
       <td class="center"><span class="badge ${bCls}">${esc(pr.status)}</span></td>
     </tr>`;
   }).join("");
@@ -6830,19 +6910,28 @@ function renderSalesLogAndStock() {
       <td><select onchange="state.sales[${idx}].status=this.value;scheduleSave();renderAll();">
         <option ${s.status === "Fizetve" ? "selected" : ""}>Fizetve</option>
         <option ${s.status === "Átadásra vár" ? "selected" : ""}>Átadásra vár</option>
+        <option ${s.status === "Teljesítve" ? "selected" : ""}>Teljesítve</option>
         <option ${s.status === "Előfizetés" ? "selected" : ""}>Előfizetés</option>
       </select></td>
-      <td><button class="btn btn-danger" onclick="state.sales.splice(${idx},1);scheduleSave();renderAll();">✕</button></td>
+      <td><button class="btn btn-danger" title="Sor törlése" onclick="deleteSaleRow(${idx})">✕</button></td>
     </tr>`;
   }).join("");
 
   const custDatalist = `<datalist id="customerOptions">${(state.customers || []).map(c => `<option value="${esc(c.name)}"></option>`).join("")}</datalist>`;
   document.getElementById("sl-log").innerHTML = custDatalist + `
     <div class="card">
-      <div class="card-header"><h2>📦 Előállított és elérhető készletek</h2></div>
+      <div class="card-header">
+        <div>
+          <h2>📦 Előállított és elérhető készletek</h2>
+          <span class="hint">A bal oldali <b>Elrejtés</b> jelölőnégyzettel elrejtheted a kiválasztott termékeket a vásárlói Kamra felületről (a változás szinkronizálódik a Kamra füllel).</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          ${hiddenCount > 0 ? `<span class="badge badge-crit">🙈 ${hiddenCount} tétel rejtve</span><button class="btn btn-sm" onclick="unhideAllProducts()">👁️ Összes megjelenítése</button>` : `<span class="badge badge-ok">👁️ Minden termék látható</span>`}
+        </div>
+      </div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Termék neve</th><th>Forrás / Állapot</th><th class="num">Előállítva</th><th class="num">Értékesítve</th><th class="num">Elérhető készlet</th><th class="num">Alap egységár (Ft)</th><th class="center">Státusz</th></tr></thead>
+          <thead><tr><th class="center" title="Elrejtés a vásárlói Kamrából">🙈 Elrejtés</th><th>Termék neve</th><th>Forrás / Állapot</th><th class="num">Előállítva</th><th class="num">Értékesítve</th><th class="num">Elérhető készlet</th><th class="num">Alap egységár (Ft)</th><th class="center">Státusz</th></tr></thead>
           <tbody>${stockRows}</tbody>
         </table>
       </div>
@@ -6932,11 +7021,17 @@ function renderBasketTemplates() {
       </div>`;
     }).join("");
 
-    return `<div class="basket-card">
+    const isHidBasket = isProductHidden(b.name);
+    const safeBasketName = esc(b.name).replace(/'/g, "\'");
+    return `<div class="basket-card ${isHidBasket ? 'is-hidden-basket' : ''}">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
         <input type="text" style="font-weight:700;" value="${esc(b.name)}" onchange="updateBasketName(${bIdx},this.value)" />
         <button class="btn btn-danger" onclick="state.basketTemplates.splice(${bIdx},1);scheduleSave();renderAll();">Törlés</button>
       </div>
+      <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.78rem; font-weight:600; margin-bottom:8px; cursor:pointer; color:${isHidBasket ? 'var(--red)' : 'var(--muted)'};">
+        <input type="checkbox" style="width:16px;height:16px;accent-color:var(--red);" ${isHidBasket ? 'checked' : ''} onchange="setProductHidden('${safeBasketName}', this.checked)" />
+        <span>🙈 Elrejtés a vásárlói Kamrából ${isHidBasket ? '(Rejtve)' : ''}</span>
+      </label>
       <div style="display:flex; align-items:center; gap:8px; margin-bottom:10px;">
         <span class="hint" style="white-space:nowrap;">Csomagár (Ft):</span>
         <input type="number" step="100" value="${b.price}" onchange="state.basketTemplates[${bIdx}].price=+this.value;scheduleSave();renderSales();" />
@@ -6968,6 +7063,9 @@ function updateBasketName(bIdx, newName) {
   }
   (state.sales || []).forEach(s => { if (s.type === "Kosár / Csomag" && s.item === oldName) s.item = newName; });
   (state.customers || []).forEach(c => { if (c.basket === oldName) c.basket = newName; });
+  if (Array.isArray(state.hiddenProducts)) {
+    state.hiddenProducts = state.hiddenProducts.map(x => String(x || "").toLowerCase() === String(oldName || "").toLowerCase() ? newName : x);
+  }
   scheduleSave(); renderAll();
 }
 function addBasketItem(bIdx) {
@@ -8728,6 +8826,7 @@ let kmPreviewDateStr = todayStr();
 let kmPreviewOriginFilter = "ALL";
 let kmPreviewSearch = "";
 let kmPendingDeleteEvId = null;
+let kmPendingDeleteOrderId = null;
 
 function kmShowToast(msg, type = "ok") {
   const c = document.getElementById("kmToastContainer");
@@ -8791,11 +8890,12 @@ function kmGetGroupedOrders() {
       freq = fm ? parseInt(fm[1], 10) : 1;
     }
     if (!map[id]) {
-      map[id] = { id, origin, freq, date: s.date || "", customer: s.customer || "Vásárló", status: s.status || "Átadásra vár", details: det, perDeliveryFt: 0, items: [] };
+      map[id] = { id, origin, freq, date: s.date || "", customer: s.customer || "Vásárló", status: s.status || "Átadásra vár", details: det, perDeliveryFt: 0, items: [], saleIndices: [] };
     }
     const lineFt = (Number(s.qty) || 0) * (Number(s.unitPrice) || 0);
     map[id].perDeliveryFt += lineFt;
     map[id].items.push({ name: s.item, qty: s.qty, unitPrice: s.unitPrice });
+    map[id].saleIndices.push(idx);
   });
 
   return Object.values(map).map(o => {
@@ -8820,6 +8920,30 @@ function kmChangeOrderStatus(orderId, newStatus) {
   scheduleSave();
   renderAll();
   kmShowToast(`Rendelés státusza frissítve: ${newStatus}`, "ok");
+}
+
+function kmDeleteOrder(orderId) {
+  kmPendingDeleteOrderId = null;
+  const all = kmGetGroupedOrders();
+  const target = all.find(o => o.id === orderId);
+  if (target && Array.isArray(target.saleIndices) && target.saleIndices.length > 0) {
+    const toRemove = new Set(target.saleIndices);
+    state.sales = (state.sales || []).filter((_, idx) => !toRemove.has(idx));
+  } else {
+    state.sales = (state.sales || []).filter((s, idx) => {
+      const det = String(s.details || "");
+      return !(s.orderId === orderId || det.includes(orderId) || `ORD-${idx}` === orderId);
+    });
+  }
+  if (Array.isArray(state.customerOrders)) {
+    state.customerOrders = state.customerOrders.filter(o => o.id !== orderId);
+  }
+  if (Array.isArray(state.customers) && (orderId.startsWith("#ALL-") || orderId.startsWith("#NOV-"))) {
+    state.customers = state.customers.filter(c => !(c.name && c.name.includes(`(${orderId})`)));
+  }
+  scheduleSave();
+  renderAll();
+  kmShowToast(`Rendelés törölve: ${orderId}`, "warn");
 }
 
 function kmRenderOrders() {
@@ -8857,12 +8981,17 @@ function kmRenderOrders() {
             ${freqTag}
             <span class="hint">${esc(o.date)}</span>
           </div>
-          <select style="width:auto; min-width:125px; padding:4px 7px; font-weight:700;" onchange="kmChangeOrderStatus('${esc(o.id)}', this.value)">
-            <option value="Átadásra vár" ${o.status === 'Átadásra vár' ? 'selected' : ''}>Átadásra vár</option>
-            <option value="Fizetve" ${o.status === 'Fizetve' ? 'selected' : ''}>Fizetve</option>
-            <option value="Teljesítve" ${o.status === 'Teljesítve' ? 'selected' : ''}>Teljesítve</option>
-            <option value="Előfizetés" ${o.status === 'Előfizetés' ? 'selected' : ''}>Előfizetés</option>
-          </select>
+          <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+            <select style="width:auto; min-width:125px; padding:4px 7px; font-weight:700;" onchange="kmChangeOrderStatus('${esc(o.id)}', this.value)">
+              <option value="Átadásra vár" ${o.status === 'Átadásra vár' ? 'selected' : ''}>Átadásra vár</option>
+              <option value="Fizetve" ${o.status === 'Fizetve' ? 'selected' : ''}>Fizetve</option>
+              <option value="Teljesítve" ${o.status === 'Teljesítve' ? 'selected' : ''}>Teljesítve</option>
+              <option value="Előfizetés" ${o.status === 'Előfizetés' ? 'selected' : ''}>Előfizetés</option>
+            </select>
+            ${kmPendingDeleteOrderId === o.id
+              ? `<button class="btn btn-sm btn-danger" style="background:var(--red);color:#fff;border-color:var(--red);" onclick="kmDeleteOrder('${esc(o.id)}')">Biztosan törlöd?</button><button class="btn btn-sm" onclick="kmPendingDeleteOrderId=null;kmRenderOrders();">Mégse</button>`
+              : `<button class="btn btn-sm btn-danger" title="Rendelés törlése" onclick="kmPendingDeleteOrderId='${esc(o.id)}';kmRenderOrders();">🗑️</button>`}
+          </div>
         </div>
         <div style="font-weight:700; margin-bottom:4px;">${esc(o.customer)} <span class="badge ${stCls}" style="margin-left:4px;">${esc(o.status)}</span></div>
         <ul style="margin:0 0 8px 18px; padding:0;">
@@ -9193,18 +9322,7 @@ function kmBuildCatalog() {
 }
 
 function kmToggleHideProduct(prodName) {
-  if (!Array.isArray(state.hiddenProducts)) state.hiddenProducts = [];
-  const low = String(prodName || "").trim().toLowerCase();
-  const idx = state.hiddenProducts.findIndex(x => String(x || "").trim().toLowerCase() === low);
-  if (idx >= 0) {
-    state.hiddenProducts.splice(idx, 1);
-    kmShowToast(`„${prodName}” mostantól LÁTHATÓ a vásárlói Kamrában.`, "ok");
-  } else {
-    state.hiddenProducts.push(prodName);
-    kmShowToast(`„${prodName}” ELREJTVE a vásárlói Kamra kínálatából.`, "warn");
-  }
-  scheduleSave();
-  kmUpdatePreviewDynamic();
+  setProductHidden(prodName, !isProductHidden(prodName));
 }
 
 function kmOnSliderChange(dayIdx) {
@@ -9311,6 +9429,8 @@ function kmUpdatePreviewDynamic() {
     </div>`;
   }).join("");
 
+  const unhideBtn = document.getElementById("kmUnhideAllBtn");
+  if (unhideBtn) unhideBtn.style.display = (state.hiddenProducts || []).length > 0 ? "inline-flex" : "none";
   const gridEl = document.getElementById("kmPreviewGridContainer");
   if (gridEl) gridEl.innerHTML = cardsHtml || '<p class="hint">Nincs a szűrésnek megfelelő termék.</p>';
 }
@@ -9365,6 +9485,7 @@ function kmRenderPreview() {
           <button class="btn btn-sm ${kmPreviewOriginFilter==='ALL'?'btn-primary':''}" onclick="kmPreviewOriginFilter='ALL';kmRenderPreview();">🌐 Mindkettő</button>
           <button class="btn btn-sm ${kmPreviewOriginFilter==='Állati eredetű'?'btn-primary':''}" onclick="kmPreviewOriginFilter='Állati eredetű';kmRenderPreview();">🐄 Állati</button>
           <button class="btn btn-sm ${kmPreviewOriginFilter==='Növényi eredetű'?'btn-primary':''}" onclick="kmPreviewOriginFilter='Növényi eredetű';kmRenderPreview();">🌱 Növényi</button>
+          <button class="btn btn-sm" id="kmUnhideAllBtn" style="display:${(state.hiddenProducts||[]).length>0?'inline-flex':'none'};" onclick="unhideAllProducts()">👁️ Összes megjelenítése</button>
           <input type="text" id="kmPreviewSearchInp" style="width:190px;" value="${esc(kmPreviewSearch)}" placeholder="🔍 Keresés..." oninput="kmOnPreviewSearchInput(this)" />
         </div>
       </div>
