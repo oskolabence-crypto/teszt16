@@ -3021,7 +3021,7 @@ function setSyncBadge(mode, text) {
   }
 }
 
-function scheduleSave() {
+function scheduleSave(delayMs = 1500) {
   state.updatedAt = new Date().toISOString();
   try { localStorage.setItem("tanya_state_v2", JSON.stringify(state)); } catch (e) {}
 
@@ -3049,7 +3049,7 @@ function scheduleSave() {
     } catch (err) {
       setSyncBadge("error", "🔴 Nincs net / Szinkron hiba");
     }
-  }, 1500);
+  }, delayMs);
 }
 
 async function manualPull(silent = false) {
@@ -3059,7 +3059,8 @@ async function manualPull(silent = false) {
   }
   setSyncBadge("saving", "🟡 Letöltés...");
   try {
-    const res = await fetch(scriptUrl);
+    const bustUrl = scriptUrl + (scriptUrl.includes("?") ? "&" : "?") + "t=" + Date.now();
+    const res = await fetch(bustUrl, { cache: "no-store" });
     const remote = await res.json();
     if (isValidRemoteState(remote)) {
       state = migrateState(remote);
@@ -7084,7 +7085,7 @@ function setProductHidden(prodName, hide) {
     state.hiddenProducts.splice(idx, 1);
     if (typeof kmShowToast === "function") kmShowToast(`„${clean}” újra látható a vásárlói Kamrában.`, "ok");
   }
-  scheduleSave();
+  scheduleSave(250);
   renderSalesLogAndStock();
   renderBasketTemplates();
   if (typeof kmRenderPreview === "function") kmRenderPreview();
@@ -7092,7 +7093,7 @@ function setProductHidden(prodName, hide) {
 
 function unhideAllProducts() {
   state.hiddenProducts = [];
-  scheduleSave();
+  scheduleSave(250);
   renderSalesLogAndStock();
   renderBasketTemplates();
   if (typeof kmRenderPreview === "function") kmRenderPreview();
@@ -9679,7 +9680,10 @@ function kmUpdatePreviewDynamic() {
       <div style="display:flex; flex-direction:column; gap:8px;">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
           <span class="badge ${item.origin === 'Állati eredetű' ? 'badge-warn' : 'badge-ok'}">${item.origin === 'Állati eredetű' ? '🐄' : '🌱'} ${esc(item.subCat)}</span>
-          <span class="badge ${stCls}">${esc(item.status)}</span>
+          <div style="display:flex; gap:4px; flex-wrap:wrap;">
+            ${isHidden ? '<span class="badge badge-crit">🙈 REJTVE A VEVŐK ELŐL</span>' : ''}
+            <span class="badge ${stCls}">${esc(item.status)}</span>
+          </div>
         </div>
         <div style="display:flex; gap:10px; align-items:flex-start;">
           ${visual}
