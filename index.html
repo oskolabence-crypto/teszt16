@@ -1633,6 +1633,77 @@
     .km-toast.warn { background: var(--terra); }
     .km-toast.err { background: var(--red); }
 
+    
+    /* Jelszavas beléptető képernyő (App Lock) */
+    body.app-locked header,
+    body.app-locked nav.tabs,
+    body.app-locked main,
+    body.app-locked .modal-backdrop {
+      display: none !important;
+    }
+    #appLockOverlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background: linear-gradient(145deg, #1d3627 0%, #254732 50%, #3b6e4c 100%);
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+    }
+    body.app-locked #appLockOverlay {
+      display: flex;
+    }
+    .app-lock-card {
+      background: #ffffff;
+      color: var(--text);
+      border-radius: 16px;
+      width: 100%;
+      max-width: 410px;
+      padding: 26px 24px 22px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.32);
+      border-top: 5px solid var(--green);
+    }
+    .app-lock-card h2 {
+      margin: 0 0 6px;
+      font-size: 1.22rem;
+      color: var(--green-dark);
+      text-align: center;
+    }
+    .app-lock-card .lock-sub {
+      text-align: center;
+      font-size: 0.84rem;
+      color: var(--muted);
+      margin-bottom: 18px;
+    }
+    .app-lock-card input[type="password"],
+    .app-lock-card input[type="text"] {
+      width: 100%;
+      padding: 11px 12px;
+      font-size: 1rem;
+      border: 1.5px solid var(--border);
+      border-radius: 9px;
+      background: #fffef8;
+    }
+    .app-lock-card input[type="password"]:focus,
+    .app-lock-card input[type="text"]:focus {
+      border-color: var(--green);
+      background: #fff;
+      outline: none;
+    }
+    .app-lock-err {
+      margin-top: 10px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: var(--red-light);
+      color: var(--red);
+      border: 1px solid #fecaca;
+      font-size: 0.83rem;
+      font-weight: 600;
+      display: none;
+    }
+    .app-lock-err.show { display: block; }
+
     @media print {
       header, nav.tabs, .sub-tabs, .btn, .step-btn, .year-bar button { display: none !important; }
       body { background: #fff; padding: 0; }
@@ -1641,6 +1712,28 @@
   </style>
 </head>
 <body>
+
+<!-- JELSZAVAS BELÉPÉSI KÉPERNYŐ (APP LOCK) -->
+<div id="appLockOverlay">
+  <div class="app-lock-card">
+    <div style="text-align:center; font-size:2.3rem; line-height:1; margin-bottom:10px;">🔐</div>
+    <h2>Tanyasi Gazdaságirányító</h2>
+    <div class="lock-sub">A belépéshez add meg a beállított jelszót.</div>
+    <form onsubmit="submitAppUnlock(event)">
+      <div style="margin-bottom:10px;">
+        <label class="field-label" for="appLockPasswordInput">Belépési jelszó</label>
+        <input type="password" id="appLockPasswordInput" autocomplete="current-password" placeholder="••••••••" />
+      </div>
+      <div id="appLockHintBox" class="hint" style="display:none; margin-bottom:10px; padding:6px 9px; background:var(--surface-alt); border:1px solid var(--border); border-radius:7px;"></div>
+      <label id="appLockRememberWrap" style="display:flex; align-items:center; gap:7px; font-size:0.83rem; margin-bottom:14px; cursor:pointer; color:var(--text);">
+        <input type="checkbox" id="appLockRememberChk" style="width:16px;height:16px;accent-color:var(--green);" checked />
+        <span id="appLockRememberLbl">Maradjak bejelentkezve ezen az eszközön</span>
+      </label>
+      <button type="submit" class="btn btn-primary field-btn-lg" style="width:100%;">🔓 Belépés</button>
+      <div id="appLockErrorBox" class="app-lock-err"></div>
+    </form>
+  </div>
+</div>
 
 <header>
   <div class="header-inner">
@@ -1651,6 +1744,7 @@
     <div class="header-actions">
       <button id="syncPill" class="sync-pill" onclick="openCloudModal()">⚪ Helyi mód (Felhő beállítás)</button>
       <button class="sync-pill" onclick="manualPull()" title="Friss adatok letöltése a Google Táblázatból">🔄 Frissítés</button>
+      <button id="lockAppBtn" class="sync-pill" style="display:none;" onclick="lockAppNow()" title="Oldal azonnali zárolása jelszóval">🔒 Zárolás</button>
     </div>
   </div>
 </header>
@@ -1788,7 +1882,7 @@
     <div class="sub-tabs">
       <button class="sub-btn active" data-sub="pr-batch" onclick="switchSub('processing','pr-batch')">🧀 Gyártás & Alapanyag-mérleg</button>
       <button class="sub-btn" data-sub="pr-recipes" onclick="switchSub('processing','pr-recipes')">📋 Feldolgozási Receptek</button>
-      <button class="sub-btn" data-sub="pr-log" onclick="switchSub('processing','pr-log')">🛠️ Feldolgozási Munka & Input</button>
+      <button class="sub-btn" data-sub="pr-log" onclick="switchSub('processing','pr-log')">🛠️ Feldolgozási Munka & Recept</button>
       <button class="sub-btn" data-sub="pr-inv" onclick="switchSub('processing','pr-inv')">📦 Feldolgozási Leltár & Beszerzés</button>
       <button class="sub-btn" data-sub="pr-haccp" onclick="switchSub('processing','pr-haccp')">🏷️ Címke, LOT & HACCP</button>
     </div>
@@ -1879,6 +1973,7 @@
       <div id="backupCloudInfo" class="hint"></div>
     </div>
 
+    <div id="appLockSettingsPanel"></div>
     <div id="calendarSyncPanel"></div>
     <div id="driveBackupAndNotifyPanel"></div>
 
@@ -2050,6 +2145,9 @@
 </div>
 
 <script>
+// Opcionális beépített jelszó-hash (GitHub Pages teljes védelemhez másold ide a Mentés & Felhő -> Belépési jelszó panelből):
+const EMBEDDED_APP_LOCK_HASH = "";
+
 const APPS_SCRIPT_SOURCE = `const SHEET_NAME = "TanyaAdatok";
 const CHUNK_SIZE = 40000;
 
@@ -3300,8 +3398,8 @@ function getDefaultState() {
       { batch: "FD-2026-004", date: "2026-11-28", readyDate: "2026-12-12", cat: "Húsfeldolgozás", raw: "Sertéshús (vegyes)", rawQty: 20, rawUnit: "kg", prod: "Füstölt házi kolbász", prodQty: 14.5, prodUnit: "kg", status: "Érlelés alatt", stock: 14.5, note: "Szikkasztás + hideg füstölés" }
     ],
     procLog: [
-      { date: "2026-11-20", batch: "FD-2026-001", work: "Sajtkészítés & préselés", machine: "", hours: 3.5, hourlyRate: 3000, item: "Tejoltó (folyékony)", qty: 10, note: "30 L tej beoltása, sófürdő" },
-      { date: "2026-12-02", batch: "FD-2026-002", work: "Gyúrás & hideg füstölés", machine: "", hours: 4.0, hourlyRate: 3000, item: "Bükkfa fűrészpor", qty: 2, note: "Parenyica tekercselés és füstölés" }
+      { date: "2026-11-20", batch: "FD-2026-001", work: "Sajtkészítés & préselés", machine: "", hours: 3.5, hourlyRate: 3000, recipeId: "prec_trappista", qty: 30, item: "", note: "30 L tej beoltása, sófürdő" },
+      { date: "2026-12-02", batch: "FD-2026-002", work: "Gyúrás & hideg füstölés", machine: "", hours: 4.0, hourlyRate: 3000, recipeId: "prec_parenyica", qty: 25, item: "", note: "Parenyica tekercselés és füstölés" }
     ],
     procInv: [
       { name: "Tejoltó (folyékony)", unit: "ml", opening: 250, min: 50, unitPrice: 18 },
@@ -3368,6 +3466,12 @@ function getDefaultState() {
       "Kecsketej": 600,
       "Tyúktojás": 65,
       "Kacsatojás": 90
+    },
+    appLockConfig: {
+      enabled: false,
+      passwordHash: "",
+      hint: "",
+      rememberDays: 7
     },
     backupConfig: {
       enabled: true,
@@ -3794,6 +3898,7 @@ function migrateState(raw) {
   if (!Array.isArray(s.haccpLog)) s.haccpLog = JSON.parse(JSON.stringify(def.haccpLog));
   s.ostermeloLimits = Object.assign({}, def.ostermeloLimits, s.ostermeloLimits || {});
   s.rawUnitCosts = Object.assign({}, def.rawUnitCosts, s.rawUnitCosts || {});
+  s.appLockConfig = Object.assign({}, def.appLockConfig, s.appLockConfig || {});
   s.backupConfig = Object.assign({}, def.backupConfig, s.backupConfig || {});
   s.notifyConfig = Object.assign({}, def.notifyConfig, s.notifyConfig || {});
   s.calendarConfig = Object.assign({}, def.calendarConfig, s.calendarConfig || {});
@@ -3902,6 +4007,7 @@ function migrateState(raw) {
   (s.procLog || []).forEach(l => {
     if (l.machine === undefined) l.machine = "";
     if (l.hourlyRate === undefined) l.hourlyRate = defRate;
+    if (l.recipeId === undefined) l.recipeId = "";
   });
 
   if (!s.cashflowPlansByYear || typeof s.cashflowPlansByYear !== "object") {
@@ -4032,6 +4138,8 @@ async function manualPull(silent = false) {
     const remote = await res.json();
     if (isValidRemoteState(remote)) {
       state = migrateState(remote);
+      syncAppLockCacheFromState();
+      applyAppLockGate();
       runAutoAgingPromotion(true);
       try { localStorage.setItem("tanya_state_v2", JSON.stringify(state)); } catch (e) {}
       renderAll();
@@ -4291,9 +4399,44 @@ function getProcRecipeForBatch(p) {
   }) || null;
 }
 
+function getProcLogRecipeAuxItems(l) {
+  if (!l || !l.recipeId || !(Number(l.qty) > 0)) return [];
+  const rec = (state.procRecipes || []).find(r => r.id === l.recipeId);
+  if (!rec || !Array.isArray(rec.items) || !rec.items.length) return [];
+  const basisQty = Math.max(0.0001, Number(rec.basisQty) || 1);
+  const factor = (Number(l.qty) || 0) / basisQty;
+  return rec.items
+    .filter(it => it && it.item && (Number(it.qty) || 0) > 0)
+    .map(it => ({
+      item: it.item,
+      qty: Math.round((Number(it.qty) || 0) * factor * 100) / 100
+    }));
+}
+
+function getProcLogUsedMap() {
+  const map = {};
+  (state.procLog || []).forEach(l => {
+    if (l.recipeId && Number(l.qty) > 0) {
+      getProcLogRecipeAuxItems(l).forEach(it => {
+        map[it.item] = Math.round(((map[it.item] || 0) + it.qty) * 100) / 100;
+      });
+    } else if (l.item && Number(l.qty) > 0) {
+      map[l.item] = Math.round(((map[l.item] || 0) + (Number(l.qty) || 0)) * 100) / 100;
+    }
+  });
+  return map;
+}
+
+function hasProcLogRecipeForBatch(batchCode) {
+  if (!batchCode) return false;
+  return (state.procLog || []).some(l => l.batch && l.batch === batchCode && l.recipeId && Number(l.qty) > 0);
+}
+
 function getBatchAutoAuxItems(p) {
   const cfg = state.procAutoConfig || { autoDeductRecipes: true };
   if (!cfg.autoDeductRecipes || !p || !p.autoDeduct) return [];
+  // Ha a Munkanaplóban már választottak receptet ehhez a tételhez, ne vonja le kétszer!
+  if (p.batch && hasProcLogRecipeForBatch(p.batch)) return [];
   const rec = getProcRecipeForBatch(p);
   if (!rec || !Array.isArray(rec.items) || !rec.items.length) return [];
   const basisQty = Math.max(0.0001, Number(rec.basisQty) || 1);
@@ -4346,6 +4489,12 @@ function getBatchFullCostBreakdown(p) {
   const logs = (state.procLog || []).filter(l => l.batch && l.batch === p.batch);
   const laborCost = logs.reduce((a, l) => a + getWorkLaborCost(l), 0);
   const manualAuxCost = logs.reduce((a, l) => {
+    if (l.recipeId && Number(l.qty) > 0) {
+      return a + getProcLogRecipeAuxItems(l).reduce((acc, it) => {
+        const inv = (state.procInv || []).find(i => i.name === it.item);
+        return acc + it.qty * (inv ? (Number(inv.unitPrice) || 0) : 0);
+      }, 0);
+    }
     if (!l.item || !l.qty) return a;
     const inv = (state.procInv || []).find(i => i.name === l.item);
     return a + (Number(l.qty) || 0) * (inv ? (Number(inv.unitPrice) || 0) : 0);
@@ -5196,9 +5345,10 @@ function computeDailyAlerts() {
 
   // 5. Processing & Garden Inventory at/below minimum (incl. auto recipe deduction)
   const pBought = getProcBoughtMap();
+  const pLogUsed = getProcLogUsedMap();
   const pAutoUsed = getProcAutoUsedMap();
   (state.procInv || []).forEach(item => {
-    const used = (state.procLog || []).filter(l => l.item === item.name).reduce((a, b) => a + (Number(b.qty) || 0), 0) + (pAutoUsed[item.name] || 0);
+    const used = (pLogUsed[item.name] || 0) + (pAutoUsed[item.name] || 0);
     const curr = (Number(item.opening) || 0) + (pBought[item.name] || 0) - used;
     if (item.min > 0 && curr <= item.min) {
       alerts.push({
@@ -5421,6 +5571,7 @@ function renderAll() {
   renderFinanceModule();
   renderMachinesModule();
   renderArchive();
+  renderAppLockSettingsPanel();
   renderCalendarSyncPanel();
   renderDriveBackupAndNotifyPanel();
 }
@@ -8388,13 +8539,15 @@ function renderProcBatchesAndBalance() {
       <td><input type="number" step="0.1" value="${p.prodQty}" onchange="state.processing[${idx}].prodQty=+this.value;scheduleSave();renderAll();" /></td>
       <td><input type="text" style="width:46px;" value="${esc(p.prodUnit)}" onchange="state.processing[${idx}].prodUnit=this.value;scheduleSave();renderAll();" /></td>
       <td class="num"><b>${fmt(yld, 1)}%</b></td>
-      <td class="center" title="${esc(auxDesc)}">
-        ${rec
-          ? `<label style="display:inline-flex; align-items:center; gap:4px; cursor:pointer; font-size:0.74rem; white-space:nowrap;">
-               <input type="checkbox" style="width:15px;height:15px;accent-color:var(--green);" ${p.autoDeduct ? 'checked' : ''} onchange="state.processing[${idx}].autoDeduct=this.checked;scheduleSave(250);renderAll();" />
-               <span class="badge ${p.autoDeduct && pCfg.autoDeductRecipes ? 'badge-ok' : 'badge-blue'}">🧪 ${rec.items.length}</span>
-             </label>`
-          : `<span class="hint" title="Nincs recept ehhez a termékhez">—</span>`}
+      <td class="center" title="${esc(hasProcLogRecipeForBatch(p.batch) ? 'A segédanyagokat a Munkanaplóban kiválasztott recept vonja le (dupla levonás elkerülve)' : auxDesc)}">
+        ${hasProcLogRecipeForBatch(p.batch)
+          ? `<span class="badge badge-ok" title="Munkanapló receptje aktív ennél a tételnél">🛠️ Munkából</span>`
+          : (rec
+            ? `<label style="display:inline-flex; align-items:center; gap:4px; cursor:pointer; font-size:0.74rem; white-space:nowrap;">
+                 <input type="checkbox" style="width:15px;height:15px;accent-color:var(--green);" ${p.autoDeduct ? 'checked' : ''} onchange="state.processing[${idx}].autoDeduct=this.checked;scheduleSave(250);renderAll();" />
+                 <span class="badge ${p.autoDeduct && pCfg.autoDeductRecipes ? 'badge-ok' : 'badge-blue'}">🧪 ${rec.items.length}</span>
+               </label>`
+            : `<span class="hint" title="Nincs recept ehhez a termékhez">—</span>`)}
       </td>
       <td class="num" title="${esc(costTooltip)}"><b>${cb.unitCost > 0 ? fmt(cb.unitCost, 0) + ' Ft/' + esc(p.prodUnit) : '—'}</b></td>
       <td>
@@ -8669,25 +8822,101 @@ function addProcRecipeItem(rIdx) {
   scheduleSave(); renderAll();
 }
 
+function onProcLogBatchChange(idx, batchCode) {
+  const l = state.procLog[idx];
+  if (!l) return;
+  l.batch = batchCode;
+  if (batchCode && !l.recipeId) {
+    const p = (state.processing || []).find(x => x.batch === batchCode);
+    const rec = p ? getProcRecipeForBatch(p) : null;
+    if (rec) {
+      l.recipeId = rec.id;
+      l.item = "";
+      l.qty = rec.basis === "prod" ? (Number(p.prodQty) || Number(rec.basisQty) || 0) : (Number(p.rawQty) || Number(rec.basisQty) || 0);
+    }
+  }
+  scheduleSave();
+  renderAll();
+}
+
+function onProcLogRecipeChange(idx, recId) {
+  const l = state.procLog[idx];
+  if (!l) return;
+  l.recipeId = recId;
+  l.item = "";
+  if (recId && !(Number(l.qty) > 0)) {
+    const rec = (state.procRecipes || []).find(r => r.id === recId);
+    const p = l.batch ? (state.processing || []).find(x => x.batch === l.batch) : null;
+    if (rec) {
+      if (p) {
+        l.qty = rec.basis === "prod" ? (Number(p.prodQty) || Number(rec.basisQty) || 0) : (Number(p.rawQty) || Number(rec.basisQty) || 0);
+      } else {
+        l.qty = Number(rec.basisQty) || 10;
+      }
+    }
+  }
+  scheduleSave();
+  renderAll();
+}
+
 function renderProcLog() {
   const batchOpts = state.processing.map(p => `<option value="${esc(p.batch)}">${esc(p.batch)} (${esc(p.prod)})</option>`).join("");
-  const itemOpts = state.procInv.map(i => `<option value="${esc(i.name)}">${esc(i.name)}</option>`).join("");
+  const recipes = state.procRecipes || [];
 
-  let totHours = 0, totCost = 0;
+  let totHours = 0, totCost = 0, totRecipeAuxCost = 0;
   const rows = (state.procLog || []).map((l, idx) => {
     const cost = getWorkLaborCost(l);
     totHours += Number(l.hours) || 0;
     totCost += cost;
+
+    const selRec = recipes.find(r => r.id === l.recipeId) || null;
+    const recOpts = recipes.map(r => {
+      const bUnit = r.basis === "prod" ? (r.prodUnit || "kg") : (r.rawUnit || "L");
+      return `<option value="${esc(r.id)}" ${r.id === l.recipeId ? "selected" : ""}>${esc(r.name)} (${r.basisQty || 10} ${esc(bUnit)})</option>`;
+    }).join("");
+
+    const auxItems = getProcLogRecipeAuxItems(l);
+    const auxCost = auxItems.reduce((a, it) => {
+      const inv = (state.procInv || []).find(i => i.name === it.item);
+      return a + it.qty * (inv ? (Number(inv.unitPrice) || 0) : 0);
+    }, 0);
+    totRecipeAuxCost += auxCost;
+
+    const unitLbl = selRec ? (selRec.basis === "prod" ? (selRec.prodUnit || "kg") : (selRec.rawUnit || "L")) : "";
+    const auxTooltip = auxItems.length
+      ? auxItems.map(it => {
+          const inv = (state.procInv || []).find(i => i.name === it.item);
+          return `${it.item}: ${fmt(it.qty, 2)} ${inv ? inv.unit : ""}`;
+        }).join(" • ")
+      : (l.item && Number(l.qty) > 0 ? `Korábbi segédanyag: ${l.item} (${l.qty})` : "Nincs recept kiválasztva");
+
+    const recipeSummaryHtml = selRec && auxItems.length
+      ? `<div class="hint" style="font-size:0.71rem; margin-top:2px; color:var(--green-dark);" title="${esc(auxTooltip)}">🧪 ${auxItems.length} segédanyag (~${fmt(auxCost, 0)} Ft)</div>`
+      : (!selRec && l.item && Number(l.qty) > 0
+        ? `<div class="hint" style="font-size:0.71rem; margin-top:2px; color:var(--amber);">⚠️ Régi: ${esc(l.item)} (${l.qty}) – válassz receptet</div>`
+        : "");
+
     return `<tr>
       <td><input type="date" value="${l.date || ""}" onchange="state.procLog[${idx}].date=this.value;scheduleSave();renderAll();" /></td>
-      <td><select onchange="state.procLog[${idx}].batch=this.value;scheduleSave();"><option value="">— Általános —</option>${batchOpts.replace(`value="${esc(l.batch)}"`, `value="${esc(l.batch)}" selected`)}</select></td>
+      <td><select onchange="onProcLogBatchChange(${idx}, this.value)"><option value="">— Általános —</option>${batchOpts.replace(`value="${esc(l.batch)}"`, `value="${esc(l.batch)}" selected`)}</select></td>
       <td><input type="text" value="${esc(l.work)}" onchange="state.procLog[${idx}].work=this.value;scheduleSave();" /></td>
       <td><select onchange="state.procLog[${idx}].machine=this.value;scheduleSave();">${buildMachineOptionsHtml(l.machine)}</select></td>
       <td><input type="number" step="0.5" min="0" value="${l.hours}" onchange="state.procLog[${idx}].hours=+this.value;scheduleSave();renderAll();" /></td>
       <td><input type="number" step="100" min="0" value="${l.hourlyRate !== undefined ? l.hourlyRate : (state.defaultHourlyRate || 0)}" onchange="state.procLog[${idx}].hourlyRate=+this.value;scheduleSave();renderAll();" /></td>
       <td class="num"><b>${fmt(cost, 0)} Ft</b></td>
-      <td><select onchange="state.procLog[${idx}].item=this.value;scheduleSave();renderAll();"><option value="">— Nincs segédanyag —</option>${itemOpts.replace(`value="${esc(l.item)}"`, `value="${esc(l.item)}" selected`)}</select></td>
-      <td><input type="number" step="1" value="${l.qty}" onchange="state.procLog[${idx}].qty=+this.value;scheduleSave();renderAll();" /></td>
+      <td>
+        <select onchange="onProcLogRecipeChange(${idx}, this.value)">
+          <option value="">— Nincs recept —</option>
+          ${recOpts}
+        </select>
+        ${recipeSummaryHtml}
+      </td>
+      <td>
+        <div style="display:flex; align-items:center; gap:4px;">
+          <input type="number" step="0.5" min="0" style="width:74px;" value="${l.qty || 0}" title="${selRec ? (selRec.basis === 'prod' ? 'Késztermék mennyiség (' + unitLbl + ')' : 'Alapanyag mennyiség (' + unitLbl + ')') : 'Mennyiség'}" onchange="state.procLog[${idx}].qty=+this.value;scheduleSave();renderAll();" />
+          <span class="hint" style="font-size:0.74rem; white-space:nowrap;">${esc(unitLbl)}</span>
+        </div>
+      </td>
       <td><input type="text" value="${esc(l.note)}" onchange="state.procLog[${idx}].note=this.value;scheduleSave();" /></td>
       <td><button class="btn btn-danger" onclick="state.procLog.splice(${idx},1);scheduleSave();renderAll();">✕</button></td>
     </tr>`;
@@ -8697,18 +8926,19 @@ function renderProcLog() {
     <div class="card">
       <div class="card-header">
         <div>
-          <h2>🛠️ Feldolgozási munka- és segédanyag-napló (${fmt(totHours, 1)} óra | Munkadíj: ${fmt(totCost, 0)} Ft)</h2>
-          <span class="hint">A munkadíj automatikusan bekerül a feldolgozás és a teljes gazdaság költségeibe.</span>
+          <h2>🛠️ Feldolgozási munka- és receptnapló (${fmt(totHours, 1)} óra | Munkadíj: ${fmt(totCost, 0)} Ft)</h2>
+          <span class="hint">A kiválasztott <b>feldolgozási recept</b> és alapmennyiség alapján a rendszer automatikusan levonja a recept összes segédanyagát a Leltárból (dupla levonás nélkül), a munkadíj pedig bekerül az önköltségbe.</span>
         </div>
         <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
           <span class="hint">Alap óradíj (Ft/óra):</span>
           <input type="number" step="100" style="width:92px;" value="${state.defaultHourlyRate || 0}" onchange="state.defaultHourlyRate=+this.value;scheduleSave();renderAll();" />
-          <button class="btn btn-primary" onclick="state.procLog.unshift({date:todayStr(),batch:'',work:'Sajtkészítés / Forgatás',machine:'',hours:1.5,hourlyRate:state.defaultHourlyRate||0,item:'',qty:0,note:''});scheduleSave();renderAll();">+ Új munkanapló</button>
+          <button class="btn btn-sm" onclick="switchSub('processing','pr-recipes')">📋 Receptek (${recipes.length})</button>
+          <button class="btn btn-primary" onclick="state.procLog.unshift({date:todayStr(),batch:'',work:'Sajtkészítés / Forgatás',machine:'',hours:1.5,hourlyRate:state.defaultHourlyRate||0,recipeId:'',qty:0,item:'',note:''});scheduleSave();renderAll();">+ Új munkanapló</button>
         </div>
       </div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Dátum</th><th>Tételszám</th><th>Munkafolyamat</th><th>Használt gép</th><th class="num">Óra</th><th class="num">Óradíj</th><th class="num">Munkadíj</th><th>Segédanyag</th><th class="num">Menny.</th><th>Megjegyzés</th><th></th></tr></thead>
+          <thead><tr><th>Dátum</th><th>Tételszám</th><th>Munkafolyamat</th><th>Használt gép</th><th class="num">Óra</th><th class="num">Óradíj</th><th class="num">Munkadíj</th><th>Feldolgozási recept</th><th class="num">Alapmenny.</th><th>Megjegyzés</th><th></th></tr></thead>
           <tbody>
             ${rows}
             <tr class="total-row">
@@ -8716,7 +8946,8 @@ function renderProcLog() {
               <td class="num">${fmt(totHours, 1)} óra</td>
               <td></td>
               <td class="num">${fmt(totCost, 0)} Ft</td>
-              <td colspan="4"></td>
+              <td colspan="2" class="num">${totRecipeAuxCost > 0 ? 'Recept segédanyag: ~' + fmt(totRecipeAuxCost, 0) + ' Ft' : ''}</td>
+              <td colspan="2"></td>
             </tr>
           </tbody>
         </table>
@@ -8727,11 +8958,12 @@ function renderProcLog() {
 
 function renderProcInv() {
   const boughtMap = getProcBoughtMap();
+  const logUsedMap = getProcLogUsedMap();
   const autoUsedMap = getProcAutoUsedMap();
   let totStockVal = 0;
 
   const rows = (state.procInv || []).map((item, idx) => {
-    const manualUsed = (state.procLog || []).filter(l => l.item === item.name).reduce((a, b) => a + (Number(b.qty) || 0), 0);
+    const manualUsed = logUsedMap[item.name] || 0;
     const autoUsed = autoUsedMap[item.name] || 0;
     const used = manualUsed + autoUsed;
     const bought = boughtMap[item.name] || 0;
@@ -9489,7 +9721,10 @@ function renderFieldMode() {
       : (state.processing || []).map(p => `<option value="${esc(p.batch)}">${esc(p.batch)} – ${esc(p.prod)}</option>`).join(""));
   const workInputOpts = isGardenWork
     ? (state.gardenInv || []).map(i => `<option value="${esc(i.name)}">${esc(i.name)} (${esc(i.unit)})</option>`).join("")
-    : (isProcWork ? (state.procInv || []).map(i => `<option value="${esc(i.name)}">${esc(i.name)} (${esc(i.unit)})</option>`).join("") : "");
+    : (isProcWork ? (state.procRecipes || []).map(r => {
+        const u = r.basis === "prod" ? (r.prodUnit || "kg") : (r.rawUnit || "L");
+        return `<option value="${esc(r.id)}">${esc(r.name)} (${r.basisQty || 10} ${esc(u)})</option>`;
+      }).join("") : "");
 
   // Sale options
   const isBasketSale = fieldSaleType === "Kosár / Csomag";
@@ -9574,12 +9809,12 @@ function renderFieldMode() {
           </div>
           ${!isAnimalWork ? `
           <div>
-            <label class="field-label">Felhasznált anyag (leltárból)</label>
-            <select id="fm_work_item"><option value="">— Nincs —</option>${workInputOpts}</select>
+            <label class="field-label">${isProcWork ? 'Feldolgozási recept' : 'Felhasznált anyag (leltárból)'}</label>
+            <select id="fm_work_item"><option value="">${isProcWork ? '— Nincs recept —' : '— Nincs —'}</option>${workInputOpts}</select>
           </div>
           <div>
-            <label class="field-label">Mennyiség</label>
-            <input type="number" step="1" id="fm_work_qty" value="0" />
+            <label class="field-label">${isProcWork ? 'Alapmennyiség (L / kg)' : 'Mennyiség'}</label>
+            <input type="number" step="${isProcWork ? '0.5' : '1'}" id="fm_work_qty" value="0" />
           </div>` : ""}
           <div class="field-form-full">
             <label class="field-label">Megjegyzés</label>
@@ -9756,7 +9991,7 @@ function submitFieldWork() {
   } else if (fieldWorkDomain === "garden") {
     state.gardenLog.unshift({ date, bed: target || "Általános", work: task, machine, hours, hourlyRate, item, qty, note });
   } else {
-    state.procLog.unshift({ date, batch: target, work: task, machine, hours, hourlyRate, item, qty, note });
+    state.procLog.unshift({ date, batch: target, work: task, machine, hours, hourlyRate, recipeId: item, qty, item: "", note });
   }
   scheduleSave();
   renderAll();
@@ -14410,8 +14645,348 @@ function renderDriveBackupAndNotifyPanel() {
   `;
 }
 
+
+// ============================================================================
+// FEATURE 7: JELSZAVAS BELÉPTETŐ (INDEX.HTML ZÁROLÁS – PURE-JS SHA-256)
+// ============================================================================
+const APP_LOCK_CACHE_KEY = "tanya_app_lock_cache_v1";
+const APP_UNLOCK_SESSION_KEY = "tanya_app_unlock_sess_v1";
+const APP_UNLOCK_REMEMBER_KEY = "tanya_app_unlock_rem_v1";
+
+function sha256Sync(ascii) {
+  function rightRotate(value, amount) {
+    return (value >>> amount) | (value << (32 - amount));
+  }
+  const mathPow = Math.pow;
+  const maxWord = mathPow(2, 32);
+  let i, j, result = "";
+  const words = [];
+  const utf8 = unescape(encodeURIComponent(String(ascii || "")));
+  const asciiBitLength = utf8.length * 8;
+
+  const hash = sha256Sync._h ? sha256Sync._h.slice() : [];
+  const k = sha256Sync._k ? sha256Sync._k.slice() : [];
+  if (!hash.length) {
+    let primeCounter = 0;
+    const isComposite = {};
+    for (let candidate = 2; primeCounter < 64; candidate++) {
+      if (!isComposite[candidate]) {
+        for (i = 0; i < 313; i += candidate) isComposite[i] = candidate;
+        hash[primeCounter] = (mathPow(candidate, 0.5) * maxWord) | 0;
+        k[primeCounter++] = (mathPow(candidate, 1 / 3) * maxWord) | 0;
+      }
+    }
+    sha256Sync._h = hash.slice();
+    sha256Sync._k = k.slice();
+  }
+
+  let msg = utf8 + "\x80";
+  while (msg.length % 64 - 56) msg += "\x00";
+  for (i = 0; i < msg.length; i++) {
+    j = msg.charCodeAt(i);
+    words[i >> 2] |= j << ((3 - i) % 4) * 8;
+  }
+  words[words.length] = ((asciiBitLength / maxWord) | 0);
+  words[words.length] = (asciiBitLength | 0);
+
+  for (j = 0; j < words.length;) {
+    const w = words.slice(j, j += 16);
+    const oldHash = hash.slice();
+    for (i = 0; i < 64; i++) {
+      const w15 = w[i - 15], w2 = w[i - 2];
+      const a = hash[0], e = hash[4];
+      const temp1 = hash[7]
+        + (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25))
+        + ((e & hash[5]) ^ ((~e) & hash[6]))
+        + k[i]
+        + (w[i] = (i < 16) ? w[i] : (
+          w[i - 16]
+          + (rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15 >>> 3))
+          + w[i - 7]
+          + (rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10))
+        ) | 0);
+      const temp2 = (rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22))
+        + ((a & hash[1]) ^ (a & hash[2]) ^ (hash[1] & hash[2]));
+      hash[7] = hash[6]; hash[6] = hash[5]; hash[5] = hash[4];
+      hash[4] = (hash[3] + temp1) | 0;
+      hash[3] = hash[2]; hash[2] = hash[1]; hash[1] = hash[0];
+      hash[0] = (temp1 + temp2) | 0;
+    }
+    for (i = 0; i < 8; i++) hash[i] = (hash[i] + oldHash[i]) | 0;
+  }
+  for (i = 0; i < 8; i++) {
+    for (j = 3; j + 1; j--) {
+      const b = (hash[i] >> (j * 8)) & 255;
+      result += (b < 16 ? "0" : "") + b.toString(16);
+    }
+  }
+  return result;
+}
+
+function hashAppPassword(pw) {
+  return "sha256_" + sha256Sync("ZGEN_TANYA_LOCK_2026::" + String(pw || ""));
+}
+
+function getEffectiveAppLock() {
+  const cfg = Object.assign({ enabled: false, passwordHash: "", hint: "", rememberDays: 7 }, (state && state.appLockConfig) || {});
+  let cached = null;
+  try {
+    const raw = localStorage.getItem(APP_LOCK_CACHE_KEY);
+    if (raw) cached = JSON.parse(raw);
+  } catch (e) {}
+
+  const embedded = (typeof EMBEDDED_APP_LOCK_HASH === "string") ? EMBEDDED_APP_LOCK_HASH.trim() : "";
+  if (cfg.enabled && cfg.passwordHash) {
+    return { active: true, hash: cfg.passwordHash, hint: cfg.hint || "", rememberDays: Number(cfg.rememberDays) || 0, source: embedded ? "cloud+embedded" : "state" };
+  }
+  if (embedded) {
+    return { active: true, hash: embedded, hint: cfg.hint || (cached && cached.hint) || "", rememberDays: Number(cfg.rememberDays !== undefined ? cfg.rememberDays : 7), source: "embedded" };
+  }
+  if (cached && cached.enabled && cached.passwordHash) {
+    return { active: true, hash: cached.passwordHash, hint: cached.hint || "", rememberDays: Number(cached.rememberDays) || 0, source: "cache" };
+  }
+  return { active: false, hash: "", hint: "", rememberDays: 7, source: "none" };
+}
+
+function syncAppLockCacheFromState() {
+  try {
+    const cfg = (state && state.appLockConfig) || { enabled: false, passwordHash: "", hint: "", rememberDays: 7 };
+    localStorage.setItem(APP_LOCK_CACHE_KEY, JSON.stringify({
+      enabled: !!cfg.enabled,
+      passwordHash: cfg.passwordHash || "",
+      hint: cfg.hint || "",
+      rememberDays: Number(cfg.rememberDays) || 0
+    }));
+  } catch (e) {}
+}
+
+function isAppCurrentlyUnlocked(targetHash) {
+  if (!targetHash) return true;
+  try {
+    if (sessionStorage.getItem(APP_UNLOCK_SESSION_KEY) === targetHash) return true;
+  } catch (e) {}
+  try {
+    const raw = localStorage.getItem(APP_UNLOCK_REMEMBER_KEY);
+    if (raw) {
+      const obj = JSON.parse(raw);
+      if (obj && obj.hash === targetHash && obj.expiresAt && Date.now() < Number(obj.expiresAt)) {
+        return true;
+      }
+    }
+  } catch (e) {}
+  return false;
+}
+
+function markAppUnlocked(targetHash, rememberDays) {
+  try { sessionStorage.setItem(APP_UNLOCK_SESSION_KEY, targetHash); } catch (e) {}
+  if (rememberDays > 0) {
+    try {
+      localStorage.setItem(APP_UNLOCK_REMEMBER_KEY, JSON.stringify({
+        hash: targetHash,
+        expiresAt: Date.now() + rememberDays * 86400000
+      }));
+    } catch (e) {}
+  } else {
+    try { localStorage.removeItem(APP_UNLOCK_REMEMBER_KEY); } catch (e) {}
+  }
+}
+
+function applyAppLockGate() {
+  const lock = getEffectiveAppLock();
+  const lockBtn = document.getElementById("lockAppBtn");
+  if (lockBtn) lockBtn.style.display = lock.active ? "inline-flex" : "none";
+
+  if (!lock.active || isAppCurrentlyUnlocked(lock.hash)) {
+    document.body.classList.remove("app-locked");
+    return true;
+  }
+
+  document.body.classList.add("app-locked");
+  const hintBox = document.getElementById("appLockHintBox");
+  if (hintBox) {
+    if (lock.hint) {
+      hintBox.style.display = "block";
+      hintBox.textContent = "💡 Emlékeztető: " + lock.hint;
+    } else {
+      hintBox.style.display = "none";
+    }
+  }
+  const remWrap = document.getElementById("appLockRememberWrap");
+  const remLbl = document.getElementById("appLockRememberLbl");
+  if (remWrap && remLbl) {
+    if (lock.rememberDays > 0) {
+      remWrap.style.display = "flex";
+      remLbl.textContent = `Maradjak bejelentkezve ezen az eszközön (${lock.rememberDays} napig)`;
+    } else {
+      remWrap.style.display = "none";
+    }
+  }
+  const errBox = document.getElementById("appLockErrorBox");
+  if (errBox) errBox.classList.remove("show");
+  const inp = document.getElementById("appLockPasswordInput");
+  if (inp) {
+    inp.value = "";
+    setTimeout(() => { try { inp.focus(); } catch (e) {} }, 60);
+  }
+  return false;
+}
+
+function submitAppUnlock(ev) {
+  if (ev) ev.preventDefault();
+  const lock = getEffectiveAppLock();
+  const inp = document.getElementById("appLockPasswordInput");
+  const errBox = document.getElementById("appLockErrorBox");
+  const remChk = document.getElementById("appLockRememberChk");
+  const pw = inp ? inp.value : "";
+
+  if (!pw) {
+    if (errBox) { errBox.textContent = "Add meg a jelszót!"; errBox.classList.add("show"); }
+    return;
+  }
+  const hashed = hashAppPassword(pw);
+  if (hashed === lock.hash) {
+    const days = (remChk && remChk.checked && lock.rememberDays > 0) ? lock.rememberDays : 0;
+    markAppUnlocked(lock.hash, days);
+    document.body.classList.remove("app-locked");
+    if (errBox) errBox.classList.remove("show");
+    if (inp) inp.value = "";
+    if (typeof kmShowToast === "function") kmShowToast("🔓 Sikeres belépés!", "ok");
+  } else {
+    if (errBox) { errBox.textContent = "❌ Hibás jelszó! Próbáld újra."; errBox.classList.add("show"); }
+    if (inp) { inp.value = ""; inp.focus(); }
+  }
+}
+
+function lockAppNow() {
+  try { sessionStorage.removeItem(APP_UNLOCK_SESSION_KEY); } catch (e) {}
+  try { localStorage.removeItem(APP_UNLOCK_REMEMBER_KEY); } catch (e) {}
+  applyAppLockGate();
+}
+
+function saveAppLockPassword() {
+  const pw1 = (document.getElementById("setLockPw1").value || "");
+  const pw2 = (document.getElementById("setLockPw2").value || "");
+  const hint = (document.getElementById("setLockHint").value || "").trim();
+  const remDays = Math.max(0, Math.min(90, Number(document.getElementById("setLockRemDays").value) || 0));
+
+  if (pw1.length < 4) {
+    alert("A jelszó legyen legalább 4 karakter hosszú!");
+    return;
+  }
+  if (pw1 !== pw2) {
+    alert("A két beírt jelszó nem egyezik!");
+    return;
+  }
+  const h = hashAppPassword(pw1);
+  state.appLockConfig = { enabled: true, passwordHash: h, hint, rememberDays: remDays };
+  syncAppLockCacheFromState();
+  markAppUnlocked(h, remDays);
+  scheduleSave(250);
+  renderAppLockSettingsPanel();
+  applyAppLockGate();
+  if (typeof kmShowToast === "function") kmShowToast("🔐 Belépési jelszó beállítva és elmentve!", "ok");
+}
+
+function updateAppLockMeta() {
+  if (!state.appLockConfig) state.appLockConfig = Object.assign({}, getDefaultState().appLockConfig);
+  const hintEl = document.getElementById("setLockHint");
+  const remEl = document.getElementById("setLockRemDays");
+  if (hintEl) state.appLockConfig.hint = hintEl.value.trim();
+  if (remEl) state.appLockConfig.rememberDays = Math.max(0, Math.min(90, Number(remEl.value) || 0));
+  syncAppLockCacheFromState();
+  scheduleSave(300);
+}
+
+function disableAppLock() {
+  const embedded = (typeof EMBEDDED_APP_LOCK_HASH === "string") ? EMBEDDED_APP_LOCK_HASH.trim() : "";
+  if (embedded) {
+    alert("A fájlban beépített jelszó-hash (EMBEDDED_APP_LOCK_HASH) van beállítva. A teljes kikapcsoláshoz az index.html kódjában is ürítsd ki az EMBEDDED_APP_LOCK_HASH sort!");
+  }
+  if (!confirm("Biztosan kikapcsolod a jelszavas belépést az oldalon?")) return;
+  state.appLockConfig = { enabled: false, passwordHash: "", hint: "", rememberDays: 7 };
+  syncAppLockCacheFromState();
+  try { sessionStorage.removeItem(APP_UNLOCK_SESSION_KEY); } catch (e) {}
+  try { localStorage.removeItem(APP_UNLOCK_REMEMBER_KEY); } catch (e) {}
+  scheduleSave(250);
+  renderAppLockSettingsPanel();
+  applyAppLockGate();
+  if (typeof kmShowToast === "function") kmShowToast("🔓 Jelszavas védelem kikapcsolva.", "warn");
+}
+
+function copyEmbeddedLockLine() {
+  const cfg = state.appLockConfig || {};
+  const h = cfg.passwordHash || EMBEDDED_APP_LOCK_HASH || "";
+  if (!h) { alert("Előbb állíts be egy jelszót!"); return; }
+  const line = `const EMBEDDED_APP_LOCK_HASH = "${h}";`;
+  navigator.clipboard.writeText(line).then(() => {
+    if (typeof kmShowToast === "function") kmShowToast("📋 Beépíthető jelszó-hash sor vágólapra másolva!", "ok");
+    else alert("Másolva:\n" + line);
+  }).catch(() => prompt("Másold ki ezt a sort az index.html elejére:", line));
+}
+
+function renderAppLockSettingsPanel() {
+  const el = document.getElementById("appLockSettingsPanel");
+  if (!el) return;
+  const cfg = Object.assign({ enabled: false, passwordHash: "", hint: "", rememberDays: 7 }, state.appLockConfig || {});
+  const embedded = (typeof EMBEDDED_APP_LOCK_HASH === "string") ? EMBEDDED_APP_LOCK_HASH.trim() : "";
+  const isActive = (cfg.enabled && !!cfg.passwordHash) || !!embedded;
+  const activeHash = cfg.passwordHash || embedded;
+
+  el.innerHTML = `
+    <div class="card" style="border-left:4px solid ${isActive ? 'var(--green)' : 'var(--amber)'};">
+      <div class="card-header">
+        <div>
+          <h2>🔐 Belépési jelszó az oldal megnyitásához (Index zárolás)</h2>
+          <span class="hint">Megvédi a Gazdaságirányító felületét: belépéskor jelszót kér (SHA-256 lenyomattal tárolva, a nyers jelszó sehol nem mentődik el).</span>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+          <span class="badge ${isActive ? 'badge-ok' : 'badge-warn'}">${isActive ? '🔒 Jelszó AKTÍV' : '🔓 Nincs beállítva'}</span>
+          ${isActive ? `<button class="btn btn-sm" onclick="lockAppNow()">🔒 Zárolás tesztelése most</button>` : ""}
+        </div>
+      </div>
+
+      <div class="field-form-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));">
+        <div>
+          <label class="field-label">${isActive ? 'Új jelszó (módosításhoz)' : 'Belépési jelszó (min. 4 karakter)'}</label>
+          <input type="password" id="setLockPw1" placeholder="••••••••" autocomplete="new-password" />
+        </div>
+        <div>
+          <label class="field-label">Jelszó megerősítése</label>
+          <input type="password" id="setLockPw2" placeholder="••••••••" autocomplete="new-password" />
+        </div>
+        <div>
+          <label class="field-label">Jelszó emlékeztető (opcionális)</label>
+          <input type="text" id="setLockHint" value="${esc(cfg.hint || "")}" placeholder="Pl. Kedvenc tehenünk + év" onchange="updateAppLockMeta()" />
+        </div>
+        <div>
+          <label class="field-label">Bejelentkezve maradás (nap, 0 = mindig kéri)</label>
+          <input type="number" id="setLockRemDays" min="0" max="90" step="1" value="${cfg.rememberDays !== undefined ? cfg.rememberDays : 7}" onchange="updateAppLockMeta()" />
+        </div>
+      </div>
+
+      <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        <button class="btn btn-primary" onclick="saveAppLockPassword()">💾 ${isActive ? 'Jelszó frissítése' : 'Jelszó bekapcsolása'}</button>
+        ${isActive ? `<button class="btn btn-danger" onclick="disableAppLock()">🔓 Jelszó kikapcsolása</button>` : ""}
+      </div>
+
+      ${activeHash ? `
+        <details style="background:var(--surface-alt); border:1px solid var(--border); border-radius:8px; padding:8px 11px; font-size:0.81rem;">
+          <summary style="cursor:pointer; font-weight:700; color:var(--green-dark);">🌐 GitHub Pages teljes zárolás (idegen látogatók ellen is)</summary>
+          <p class="hint" style="margin:6px 0;">A fenti jelszó automatikusan szinkronizálódik a Google Táblázatodba és az eszközeidre. Ha azt is szeretnéd, hogy egy <b>teljesen idegen böngészőben, Google Táblázat link nélkül megnyitva</b> is azonnal jelszót kérjen az oldal, illeszd be ezt az 1 sort az <code>index.html</code> fájl <code>&lt;script&gt;</code> blokkjának elejére a jelenlegi <code>const EMBEDDED_APP_LOCK_HASH = "";</code> sor helyére:</p>
+          <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+            <code style="flex:1 1 260px; padding:6px 8px; background:#1e2923; color:#e2f1e7; border-radius:6px; word-break:break-all; font-size:0.75rem;">const EMBEDDED_APP_LOCK_HASH = "${esc(activeHash)}";</code>
+            <button class="btn btn-sm btn-primary" onclick="copyEmbeddedLockLine()">📋 Sor másolása</button>
+          </div>
+        </details>
+      ` : ""}
+    </div>
+  `;
+}
+
 // Init
 initStorage();
+syncAppLockCacheFromState();
+applyAppLockGate();
 runAutoAgingPromotion(true);
 renderAll();
 if (scriptUrl) {
