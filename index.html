@@ -1,4 +1,3 @@
-const EMBEDDED_APP_LOCK_HASH = "sha256_586f1c761bd44447d69b27b6608b8510517b97c6ff54e7fae2095a939ac0add8";
 <!DOCTYPE html>
 <html lang="hu">
 <head>
@@ -1939,12 +1938,14 @@ const EMBEDDED_APP_LOCK_HASH = "sha256_586f1c761bd44447d69b27b6608b8510517b97c6f
     <div class="sub-tabs">
       <button class="sub-btn active" data-sub="fn-planner" onclick="switchSub('finance','fn-planner')">🎯 Cash-Flow Tervező & Követő</button>
       <button class="sub-btn" data-sub="fn-cashflow" onclick="switchSub('finance','fn-cashflow')">📈 Havi Cash-Flow & Ágazati Ft/óra</button>
+      <button class="sub-btn" data-sub="fn-ledger" onclick="switchSub('finance','fn-ledger')">🧾 Tételes kiadások (Mire költöttünk?)</button>
       <button class="sub-btn" data-sub="fn-expenses" onclick="switchSub('finance','fn-expenses')">💸 Üzemeltetés & Rezsi (Egyéb kiadások)</button>
       <button class="sub-btn" data-sub="fn-margins" onclick="switchSub('finance','fn-margins')">📊 Árrés & Őstermelői keret</button>
     </div>
 
     <div id="fn-planner" class="sub-panel"></div>
     <div id="fn-cashflow" class="sub-panel" style="display:none;"></div>
+    <div id="fn-ledger" class="sub-panel" style="display:none;"></div>
     <div id="fn-expenses" class="sub-panel" style="display:none;"></div>
     <div id="fn-margins" class="sub-panel" style="display:none;"></div>
   </section>
@@ -2381,10 +2382,13 @@ function sendOrderNotificationsInternal(current, payload) {
     const custEmail = extractValidEmail(firstRec.email) || extractValidEmail(firstRec.contact) || extractValidEmail(firstRec.phone) || extractValidEmail(rows[0] && rows[0].details);
     const orderIds = recs.map(r => r.id).filter(Boolean).join(", ") || (rows[0] && rows[0].orderId) || "";
     let grandTotal = 0;
+    let hasPreorder = false;
     const itemLines = rows.map(r => {
       const sub = (Number(r.qty) || 0) * (Number(r.unitPrice) || 0);
       grandTotal += sub;
-      return " - " + (r.item || "Termék") + " × " + (r.qty || 1) + " = " + formatHuNum(sub) + " Ft";
+      const isPre = r.status === "Előrendelés" || !!r.isPreorder;
+      if (isPre) hasPreorder = true;
+      return " - " + (r.item || "Termék") + " × " + (r.qty || 1) + " = " + formatHuNum(sub) + " Ft" + (isPre ? " [ELŐRENDELÉS]" : "");
     });
 
     if (ncfg.orderCustomerEmail && custEmail && MailApp.getRemainingDailyQuota() > 1) {
@@ -2424,7 +2428,7 @@ function sendOrderNotificationsInternal(current, payload) {
         "",
         "Összesen: " + formatHuNum(grandTotal) + " Ft"
       ].filter(Boolean).join("\\n");
-      MailApp.sendEmail({ to: adminTo, subject: "[Új rendelés] " + custName + " – " + formatHuNum(grandTotal) + " Ft", body: aBody, name: sender });
+      MailApp.sendEmail({ to: adminTo, subject: (hasPreorder ? "[Új előrendelés] " : "[Új rendelés] ") + custName + " – " + formatHuNum(grandTotal) + " Ft", body: aBody, name: sender });
     }
   } catch (err) {}
 }
@@ -2991,6 +2995,23 @@ function doPost(e) {
 
 document.getElementById("appsScriptCodeBox").textContent = APPS_SCRIPT_SOURCE;
 
+const DEFAULT_FINISHED_PRODUCTS = [
+  "Trappista sajt (félkemény)",
+  "Füstölt parenyica",
+  "Görög joghurt + kefir",
+  "Natúr joghurt",
+  "Kefir",
+  "Gomolya sajt",
+  "Feta sajt",
+  "Viaszolt Gouda sajt",
+  "Camembert",
+  "Mozzarella",
+  "Krémsajt",
+  "Házi túró",
+  "Házi vaj",
+  "Füstölt házi kolbász"
+];
+
 const CORE_INGREDIENTS = [
   "Kukorica", "Árpa", "Búza", "Borsó", "Napraforgódara",
   "CGF (kukoricaglutén)", "Búzakorpa", "Szójadara", "Premix / Ásványi",
@@ -3392,6 +3413,7 @@ function getDefaultState() {
       { parcel: "1 ha Extenzív gyümölcsös + legelő", species: "Szilva (Besztercei)", rootstock: "Saját gyökérsarj", count: 12, plantYear: 2025, lastCareDate: "2026-11-10", careType: "Mulcsozás + Törzsvédelem", note: "Mélymulcs, nyúlháló rendben" },
       { parcel: "150 m Magas ártéri sáv", species: "Meggy / Cseresznye", rootstock: "Sajmeggy", count: 8, plantYear: 2026, lastCareDate: "2026-11-15", careType: "Ültetés / Karózás", note: "Őszi telepítés" }
     ],
+    finishedProducts: DEFAULT_FINISHED_PRODUCTS.slice(),
     processing: [
       { batch: "FD-2026-001", date: "2026-11-20", readyDate: "2026-12-14", cat: "Tejfeldolgozás", raw: "Nyers tehéntej", rawQty: 30, rawUnit: "L", prod: "Trappista sajt (félkemény)", prodQty: 3.1, prodUnit: "kg", status: "Érlelés alatt", stock: 3.1, note: "Pince 12°C, forgatás 2 naponta" },
       { batch: "FD-2026-002", date: "2026-12-02", readyDate: "2026-12-04", cat: "Tejfeldolgozás", raw: "Nyers tehéntej", rawQty: 25, rawUnit: "L", prod: "Füstölt parenyica", prodQty: 2.4, prodUnit: "kg", status: "Kész / Raktáron", stock: 2.4, note: "Bükkfa hideg füst, 6 tekercs" },
@@ -3889,6 +3911,18 @@ function migrateState(raw) {
   if (!Array.isArray(s.procInv)) s.procInv = def.procInv;
   if (!Array.isArray(s.procPurchases)) s.procPurchases = def.procPurchases;
   if (!Array.isArray(s.procRecipes)) s.procRecipes = JSON.parse(JSON.stringify(def.procRecipes));
+  if (!Array.isArray(s.finishedProducts) || s.finishedProducts.length === 0) {
+    s.finishedProducts = DEFAULT_FINISHED_PRODUCTS.slice();
+  }
+  const fpSet = new Set(s.finishedProducts.map(x => String(x || "").trim().toLowerCase()));
+  (s.processing || []).forEach(p => {
+    const nm = String(p && p.prod || "").trim();
+    if (nm && !fpSet.has(nm.toLowerCase())) { s.finishedProducts.push(nm); fpSet.add(nm.toLowerCase()); }
+  });
+  (s.procRecipes || []).forEach(r => {
+    const nm = String(r && r.name || "").trim();
+    if (nm && !fpSet.has(nm.toLowerCase())) { s.finishedProducts.push(nm); fpSet.add(nm.toLowerCase()); }
+  });
   s.procAutoConfig = Object.assign({ autoReadyOnDate: true, autoDeductRecipes: true }, s.procAutoConfig || {});
   if (s.seedlingSoilPerPlantL === undefined || isNaN(Number(s.seedlingSoilPerPlantL))) s.seedlingSoilPerPlantL = 0.06;
   if (s.milkAnomalyPct === undefined || isNaN(Number(s.milkAnomalyPct))) s.milkAnomalyPct = 20;
@@ -4053,6 +4087,14 @@ let cfItemMonthFilter = "ALL"; // "ALL" | "1".."12"
 let deliveryZoneFilter = "ALL";
 let selectedLabelBatch = "";
 let selectedTraceBatch = "";
+let showFinishedProdManager = false;
+let expLedgerYearMode = "VIEW"; // "VIEW" | "ALL"
+let expLedgerMonth = "ALL"; // "ALL" | "1".."12"
+let expLedgerSector = "ALL"; // "ALL" | FINANCE_SECTORS
+let expLedgerSource = "ALL"; // "ALL" | source string
+let expLedgerType = "ALL"; // "ALL" | "OPEX" | "CAPEX"
+let expLedgerIncludeLabor = true;
+let expLedgerSearch = "";
 
 function initStorage() {
   try {
@@ -5456,9 +5498,11 @@ function computeDailyAlerts() {
     }
   });
 
-  // 10. Kamra pending orders & upcoming events
+  // 10. Kamra pending orders, pre-orders & upcoming events
   if (typeof kmGetGroupedOrders === "function") {
-    const pendingOrd = kmGetGroupedOrders().filter(o => o.status === "Átadásra vár");
+    const allKmOrd = kmGetGroupedOrders();
+    const pendingOrd = allKmOrd.filter(o => o.status === "Átadásra vár");
+    const preOrd = allKmOrd.filter(o => o.status === "Előrendelés");
     if (pendingOrd.length > 0) {
       const aCnt = pendingOrd.filter(o => o.origin === "Állati eredetű").length;
       const pCnt = pendingOrd.filter(o => o.origin === "Növényi eredetű").length;
@@ -5466,6 +5510,13 @@ function computeDailyAlerts() {
         level: "warn",
         icon: "📦",
         text: `<b>Átadásra váró Kamra rendelések (${pendingOrd.length} db):</b> ${aCnt} állati (#ALL) és ${pCnt} növényi (#NOV) rendelés – <a href="javascript:void(0)" onclick="switchTab('kamra');switchSub('kamra','km-orders');" style="color:inherit;font-weight:700;">Megnyitás →</a>`
+      });
+    }
+    if (preOrd.length > 0) {
+      alerts.push({
+        level: "info",
+        icon: "⏳",
+        text: `<b>Kamra előrendelések (${preOrd.length} db):</b> készlethiányos / érlelődő tételekre érkezett előrendelés – <a href="javascript:void(0)" onclick="switchTab('kamra');switchSub('kamra','km-orders');kmSetOrderStatusFilter('Előrendelés');" style="color:inherit;font-weight:700;">Megtekintés →</a>`
       });
     }
   }
@@ -8460,6 +8511,120 @@ function onProcReadyDateChange(pIdx, newDate) {
   renderAll();
 }
 
+
+function getFinishedProductsList() {
+  const out = [];
+  const seen = new Set();
+  const add = (nm) => {
+    const clean = String(nm || "").trim();
+    if (!clean) return;
+    const low = clean.toLowerCase();
+    if (!seen.has(low)) { seen.add(low); out.push(clean); }
+  };
+  (state.finishedProducts || DEFAULT_FINISHED_PRODUCTS).forEach(add);
+  (state.procRecipes || []).forEach(r => add(r && r.name));
+  (state.processing || []).forEach(p => add(p && p.prod));
+  return out;
+}
+
+function buildFinishedProductOptionsHtml(selectedVal) {
+  const list = getFinishedProductsList();
+  const selClean = String(selectedVal || "").trim();
+  const choices = (selClean && !list.includes(selClean)) ? [selClean, ...list] : list;
+  return choices.map(n => `<option value="${esc(n)}" ${n === selClean ? "selected" : ""}>${esc(n)}</option>`).join("")
+    + `<option value="__ADD_NEW__">➕ Új késztermék felvétele...</option>`;
+}
+
+function addFinishedProductToCatalog(name) {
+  const clean = String(name || "").trim();
+  if (!clean) return "";
+  if (!Array.isArray(state.finishedProducts)) state.finishedProducts = DEFAULT_FINISHED_PRODUCTS.slice();
+  if (!state.finishedProducts.some(x => String(x || "").trim().toLowerCase() === clean.toLowerCase())) {
+    state.finishedProducts.push(clean);
+  }
+  return clean;
+}
+
+function promptAddFinishedProductFromToolbar() {
+  const inp = document.getElementById("newFinishedProdInput");
+  const raw = inp ? inp.value : prompt("Add meg az új késztermék nevét (pl. Fűszeres gomolya, Házi sajtkrém):");
+  const clean = String(raw || "").trim();
+  if (!clean) { if (inp) alert("Add meg a késztermék nevét!"); return; }
+  addFinishedProductToCatalog(clean);
+  if (inp) inp.value = "";
+  scheduleSave(250);
+  renderAll();
+  if (typeof kmShowToast === "function") kmShowToast(`🧀 „${clean}” hozzáadva a késztermék-listához!`, "ok");
+}
+
+function deleteFinishedProductFromCatalog(prodName) {
+  const list = state.finishedProducts || [];
+  if (list.length <= 1) { alert("Legalább egy készterméknek maradnia kell a listában!"); return; }
+  if (!confirm(`Eltávolítod a(z) „${prodName}” tételt a választható késztermék-listából?\n(A már rögzített gyártási tételek nem törlődnek.)`)) return;
+  state.finishedProducts = list.filter(x => String(x || "").trim().toLowerCase() !== String(prodName || "").trim().toLowerCase());
+  scheduleSave(250);
+  renderAll();
+}
+
+function renderFinishedProductManagerHtml() {
+  if (!showFinishedProdManager) return "";
+  const list = state.finishedProducts || getFinishedProductsList();
+  return `<div class="col-manager" style="margin-bottom:12px;">
+    <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+      <b style="color:var(--green-dark); font-size:0.9rem;">⚙️ Késztermék-lista kezelése (legördülő menü elemei)</b>
+      <button class="btn btn-sm" onclick="showFinishedProdManager=false;renderProcessing();">Bezárás ✕</button>
+    </div>
+    <div class="col-chip-list">
+      ${list.map(nm => `<span class="col-chip">
+        <b>${esc(nm)}</b>
+        <button data-prod="${esc(nm)}" title="Eltávolítás a listából" onclick="deleteFinishedProductFromCatalog(this.dataset.prod)">✕</button>
+      </span>`).join("")}
+    </div>
+    <div class="inline-add-form">
+      <input type="text" id="newFinishedProdInput" placeholder="Új késztermék neve (pl. Fűszeres gomolya, Füstölt sajt, Kakaós tej)" onkeydown="if(event.key==='Enter'){event.preventDefault();promptAddFinishedProductFromToolbar();}" />
+      <button class="btn btn-primary" onclick="promptAddFinishedProductFromToolbar()">+ Késztermék hozzáadása</button>
+    </div>
+  </div>`;
+}
+
+function onProcProdChange(idx, val) {
+  const p = state.processing[idx];
+  if (!p) return;
+  if (val === "__ADD_NEW__") {
+    const raw = prompt("Add meg az új késztermék nevét (pl. Fűszeres gomolya, Viaszolt Gouda):");
+    if (!raw || !raw.trim()) { renderProcBatchesAndBalance(); return; }
+    const clean = addFinishedProductToCatalog(raw.trim());
+    p.prod = clean;
+  } else {
+    p.prod = val;
+  }
+  const matchRec = (state.procRecipes || []).find(r => String(r.name || "").trim().toLowerCase() === String(p.prod || "").trim().toLowerCase());
+  if (matchRec) {
+    p.recipeId = matchRec.id;
+    if (matchRec.prodUnit) p.prodUnit = matchRec.prodUnit;
+    if (matchRec.cat) p.cat = matchRec.cat;
+  } else {
+    p.recipeId = "";
+  }
+  scheduleSave();
+  renderAll();
+}
+
+function onProcRecipeProdChange(rIdx, val) {
+  const r = state.procRecipes[rIdx];
+  if (!r) return;
+  if (val === "__ADD_NEW__") {
+    const raw = prompt("Add meg az új késztermék nevét:");
+    if (!raw || !raw.trim()) { renderProcRecipes(); return; }
+    const clean = addFinishedProductToCatalog(raw.trim());
+    r.name = clean;
+  } else {
+    r.name = val;
+  }
+  scheduleSave();
+  renderAll();
+}
+
 function renderProcBatchesAndBalance() {
   const rawBal = getRawMaterialBalance();
   const soldMap = getSoldByProductMap();
@@ -8536,7 +8701,7 @@ function renderProcBatchesAndBalance() {
       <td><input type="number" step="0.5" value="${p.rawQty}" onchange="state.processing[${idx}].rawQty=+this.value;scheduleSave();renderAll();" /></td>
       <td><input type="text" style="width:46px;" value="${esc(p.rawUnit)}" onchange="state.processing[${idx}].rawUnit=this.value;scheduleSave();" /></td>
       <td class="num" style="color:${cb.rawCost > 0 ? 'var(--terra)' : 'var(--muted)'}; font-weight:${cb.rawCost > 0 ? '700' : '400'};" title="${esc(costTooltip)}">${cb.rawCost > 0 ? fmt(cb.rawCost, 0) + ' Ft' : '—'}</td>
-      <td><input type="text" value="${esc(p.prod)}" onchange="state.processing[${idx}].prod=this.value;scheduleSave();renderAll();" /></td>
+      <td><select style="min-width:170px; font-weight:600;" onchange="onProcProdChange(${idx}, this.value)">${buildFinishedProductOptionsHtml(p.prod)}</select></td>
       <td><input type="number" step="0.1" value="${p.prodQty}" onchange="state.processing[${idx}].prodQty=+this.value;scheduleSave();renderAll();" /></td>
       <td><input type="text" style="width:46px;" value="${esc(p.prodUnit)}" onchange="state.processing[${idx}].prodUnit=this.value;scheduleSave();renderAll();" /></td>
       <td class="num"><b>${fmt(yld, 1)}%</b></td>
@@ -8633,10 +8798,12 @@ function renderProcBatchesAndBalance() {
       <div class="card-header">
         <h2>🧀 Gyártási és érlelési tételek (Alapanyag ktg: ${fmt(totBatchRawCost, 0)} Ft)</h2>
         <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
+          <button class="btn btn-sm" onclick="showFinishedProdManager=!showFinishedProdManager;renderProcBatchesAndBalance();">⚙️ Késztermék-lista (${getFinishedProductsList().length})</button>
           ${recipeQuickOpts ? `<select id="quickProcRecipeSel" style="width:auto; min-width:190px;">${recipeQuickOpts}</select><button class="btn btn-amber" onclick="addProcessingFromRecipe()">+ Gyártás receptből</button>` : ""}
           <button class="btn btn-primary" onclick="addProcessingRow()">+ Üres gyártási tétel</button>
         </div>
       </div>
+      ${renderFinishedProductManagerHtml()}
       <div class="table-wrap">
         <table>
           <thead>
@@ -8667,10 +8834,11 @@ function checkAgingBatchesManually() {
 function addProcessingRow() {
   const num = String(state.processing.length + 1).padStart(3, "0");
   const t = todayStr();
+  const defaultProd = getFinishedProductsList()[0] || "Trappista sajt (félkemény)";
   state.processing.unshift({
     batch: `FD-${state.activeYear}-${num}`, date: t, readyDate: addDaysToDateStr(t, 21),
     cat: "Tejfeldolgozás", raw: "Nyers tehéntej", rawQty: 20, rawUnit: "L",
-    prod: "Új tejtermék", prodQty: 2.2, prodUnit: "kg", status: "Érlelés alatt", stock: 2.2,
+    prod: defaultProd, prodQty: 2.2, prodUnit: "kg", status: "Érlelés alatt", stock: 2.2,
     autoDeduct: true, manualAgingHold: false, note: ""
   });
   scheduleSave(); renderAll();
@@ -8741,7 +8909,7 @@ function renderProcRecipes() {
 
     return `<div class="basket-card">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
-        <input type="text" style="font-weight:700;" value="${esc(r.name)}" placeholder="Késztermék neve (egyezzen a gyártással)" onchange="state.procRecipes[${rIdx}].name=this.value;scheduleSave();renderAll();" />
+        <select style="font-weight:700;" title="Késztermék kiválasztása a listából" onchange="onProcRecipeProdChange(${rIdx}, this.value)">${buildFinishedProductOptionsHtml(r.name)}</select>
         <button class="btn btn-danger" onclick="if(confirm('Törlöd ezt a receptet?')){state.procRecipes.splice(${rIdx},1);scheduleSave();renderAll();}">Törlés</button>
       </div>
 
@@ -8800,9 +8968,11 @@ function renderProcRecipes() {
 
 function addProcRecipe() {
   const firstInv = (state.procInv || [])[0] ? state.procInv[0].name : "Tejoltó (folyékony)";
+  const usedNames = new Set((state.procRecipes || []).map(r => String(r.name || "").toLowerCase()));
+  const availProd = getFinishedProductsList().find(p => !usedNames.has(p.toLowerCase())) || getFinishedProductsList()[0] || "Trappista sajt (félkemény)";
   state.procRecipes.push({
     id: "prec_" + Date.now().toString(36),
-    name: "Új sajt / termék",
+    name: availProd,
     cat: "Tejfeldolgozás",
     raw: "Nyers tehéntej",
     rawUnit: "L",
@@ -9224,7 +9394,7 @@ function renderSalesLogAndStock() {
   });
 
   let totRev = 0, totPaid = 0, filtRev = 0;
-  const statusCounts = { "Átadásra vár": 0, "Fizetve": 0, "Teljesítve": 0, "Előfizetés": 0 };
+  const statusCounts = { "Előrendelés": 0, "Átadásra vár": 0, "Fizetve": 0, "Teljesítve": 0, "Előfizetés": 0 };
   (state.sales || []).forEach(s => {
     const sub = (Number(s.qty) || 0) * (Number(s.unitPrice) || 0);
     totRev += sub;
@@ -9268,6 +9438,7 @@ function renderSalesLogAndStock() {
       <td><input type="number" step="50" value="${s.unitPrice}" onchange="state.sales[${idx}].unitPrice=+this.value;scheduleSave();renderAll();" /></td>
       <td class="num"><b>${fmt(sub, 0)} Ft</b></td>
       <td><select style="font-weight:700;" onchange="onSaleStatusChange(${idx}, this.value)">
+        <option value="Előrendelés" ${s.status === "Előrendelés" ? "selected" : ""}>⏳ Előrendelés</option>
         <option value="Átadásra vár" ${s.status === "Átadásra vár" ? "selected" : ""}>Átadásra vár</option>
         <option value="Fizetve" ${s.status === "Fizetve" ? "selected" : ""}>Fizetve</option>
         <option value="Teljesítve" ${s.status === "Teljesítve" ? "selected" : ""}>Teljesítve</option>
@@ -9277,7 +9448,7 @@ function renderSalesLogAndStock() {
     </tr>`;
   }).filter(Boolean).join("");
 
-  const salesFilterBtns = ["ALL", "Átadásra vár", "Fizetve", "Teljesítve", "Előfizetés"].map(st => {
+  const salesFilterBtns = ["ALL", "Előrendelés", "Átadásra vár", "Fizetve", "Teljesítve", "Előfizetés"].map(st => {
     const cnt = st === "ALL" ? (state.sales || []).length : (statusCounts[st] || 0);
     const lbl = st === "ALL" ? `Összes (${cnt})` : `${st} (${cnt})`;
     return `<button class="btn btn-sm ${salesStatusFilter === st ? 'btn-primary' : ''}" onclick="salesStatusFilter='${st}';renderSalesLogAndStock();">${lbl}</button>`;
@@ -9844,6 +10015,7 @@ function renderFieldMode() {
               <option>Fizetve</option>
               <option>Előfizetés</option>
               <option>Átadásra vár</option>
+              <option>Előrendelés</option>
             </select>
           </div>
           <div class="field-form-full">
@@ -10424,6 +10596,7 @@ function stepFinanceYear(delta) {
 function renderFinanceModule() {
   renderCashFlowPlanner();
   renderCashFlowAndHourly();
+  renderExpenseLedger();
   renderOperatingExpenses();
   renderMarginsAndLimits();
 }
@@ -10967,6 +11140,7 @@ function renderCashFlowAndHourly() {
       <td class="num" style="color:#6b21a8;"><b>${row.capex > 0 ? fmt(row.capex, 0) + " Ft" : "—"}</b></td>
       <td class="num ${netCls}">${(row.rev || row.totalExp) ? (row.net > 0 ? "+" : "") + fmt(row.net, 0) + " Ft" : "—"}</td>
       <td class="num ${cumCls}">${fmt(row.cum, 0)} Ft</td>
+      <td class="center">${row.totalExp > 0 ? `<button class="btn btn-sm" style="padding:2px 7px;" title="${monthNames[idx]} havi tételes kiadások megtekintése" onclick="openExpenseLedgerFor(${idx + 1},'ALL')">🔍 Tételek</button>` : '<span class="hint">—</span>'}</td>
     </tr>`;
   }).join("");
 
@@ -11037,7 +11211,7 @@ function renderCashFlowAndHourly() {
             <tr>
               <th>Hónap (${yr})</th><th class="num">Bevétel</th><th class="num">Takarmány</th>
               <th class="num">Kertészet</th><th class="num">Feldolgozás</th><th class="num">Munkadíj</th>
-              <th class="num">Össz. OPEX</th><th class="num">Össz. CAPEX</th><th class="num">Havi egyenleg</th><th class="num">Halmozott CF</th>
+              <th class="num">Össz. OPEX</th><th class="num">Össz. CAPEX</th><th class="num">Havi egyenleg</th><th class="num">Halmozott CF</th><th class="center">Kiadások</th>
             </tr>
           </thead>
           <tbody>
@@ -11053,6 +11227,452 @@ function renderCashFlowAndHourly() {
               <td class="num" style="color:#6b21a8;">${fmt(f.totals.capex, 0)} Ft</td>
               <td class="num ${f.totals.net >= 0 ? 'cf-pos' : 'cf-neg'}">${fmt(f.totals.net, 0)} Ft</td>
               <td class="num ${f.closingBalance >= 0 ? 'cf-pos' : 'cf-neg'}">${fmt(f.closingBalance, 0)} Ft</td>
+              <td class="center"><button class="btn btn-sm btn-primary" onclick="openExpenseLedgerFor('ALL','ALL')">🧾 Mind</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+
+// ============================================================================
+// TÉTELES KIADÁSI NAPLÓ ("MIRE KÖLTÖTTÜNK?") – ÖSSZES ÁGAZAT EGYBEN
+// ============================================================================
+function getItemizedExpenses(yearFilter = null) {
+  const yrStr = yearFilter ? String(yearFilter) : null;
+  const inYr = (d) => !yrStr || (typeof d === "string" && d.startsWith(yrStr));
+  const getMonth = (d) => {
+    const m = parseInt(String(d || "").slice(5, 7), 10);
+    return (m >= 1 && m <= 12) ? m : 0;
+  };
+  const items = [];
+
+  // 1. Takarmány beszerzések
+  (state.feedPurchases || []).forEach((p, idx) => {
+    if (!inYr(p.date)) return;
+    const qty = Number(p.qty) || 0;
+    const up = Number(p.unitPrice) || 0;
+    const amt = qty * up;
+    const stObj = (state.feedStock || []).find(s => s.name === p.item);
+    const u = stObj ? (stObj.unit || "kg") : "kg";
+    items.push({
+      id: `feed_${idx}`,
+      date: p.date || "",
+      month: getMonth(p.date),
+      sector: "Állattenyésztés",
+      source: "Takarmány beszerzés",
+      category: p.item || "Takarmány",
+      costType: "OPEX",
+      item: p.item || "Takarmány",
+      qtyText: `${fmt(qty, 1)} ${u} × ${fmt(up, 0)} Ft`,
+      amount: amt,
+      note: p.note || "",
+      isLabor: false,
+      jumpTab: "livestock",
+      jumpSub: "ls-inv"
+    });
+  });
+
+  // 2. Kertészeti beszerzések
+  (state.gardenPurchases || []).forEach((p, idx) => {
+    if (!inYr(p.date)) return;
+    const qty = Number(p.qty) || 0;
+    const up = Number(p.unitPrice) || 0;
+    const amt = qty * up;
+    const gObj = (state.gardenInv || []).find(s => s.name === p.item);
+    const u = gObj ? (gObj.unit || "db") : "db";
+    items.push({
+      id: `gard_${idx}`,
+      date: p.date || "",
+      month: getMonth(p.date),
+      sector: "Kertészet",
+      source: "Kertészeti beszerzés",
+      category: p.item || "Kertészeti anyag",
+      costType: "OPEX",
+      item: p.item || "Kertészeti tétel",
+      qtyText: `${fmt(qty, 1)} ${u} × ${fmt(up, 0)} Ft`,
+      amount: amt,
+      note: p.note || "",
+      isLabor: false,
+      jumpTab: "garden",
+      jumpSub: "gd-inv"
+    });
+  });
+
+  // 3. Feldolgozási segéd- és csomagolóanyag beszerzések
+  (state.procPurchases || []).forEach((p, idx) => {
+    if (!inYr(p.date)) return;
+    const qty = Number(p.qty) || 0;
+    const up = Number(p.unitPrice) || 0;
+    const amt = qty * up;
+    const pObj = (state.procInv || []).find(s => s.name === p.item);
+    const u = pObj ? (pObj.unit || "db") : "db";
+    items.push({
+      id: `proc_${idx}`,
+      date: p.date || "",
+      month: getMonth(p.date),
+      sector: "Feldolgozás",
+      source: "Feldolgozási beszerzés",
+      category: p.item || "Feldolgozási segédanyag",
+      costType: "OPEX",
+      item: p.item || "Feldolgozási tétel",
+      qtyText: `${fmt(qty, 1)} ${u} × ${fmt(up, 0)} Ft`,
+      amount: amt,
+      note: p.note || "",
+      isLabor: false,
+      jumpTab: "processing",
+      jumpSub: "pr-inv"
+    });
+  });
+
+  // 4. Üzemeltetés, Rezsi & Beruházások (OPEX / CAPEX)
+  (state.operatingExpenses || []).forEach((e, idx) => {
+    if (!inYr(e.date)) return;
+    const amt = Number(e.amount) || 0;
+    const isCapex = e.costType === "CAPEX";
+    items.push({
+      id: `opex_${idx}`,
+      date: e.date || "",
+      month: getMonth(e.date),
+      sector: normalizeFinanceSector(e.sector),
+      source: isCapex ? "Beruházás (CAPEX)" : "Üzemeltetés / Rezsi",
+      category: e.cat || "Egyéb kiadás",
+      costType: isCapex ? "CAPEX" : "OPEX",
+      item: e.desc || e.cat || "Egyéb kiadás",
+      qtyText: "1 tétel",
+      amount: amt,
+      note: e.note || "",
+      isLabor: false,
+      jumpTab: "finance",
+      jumpSub: "fn-expenses"
+    });
+  });
+
+  // 5. Gépkarbantartás & javítások
+  (state.machineLogs || []).forEach((ml, idx) => {
+    if (!inYr(ml.date)) return;
+    const amt = Number(ml.cost) || 0;
+    if (amt <= 0) return;
+    items.push({
+      id: `mach_${idx}`,
+      date: ml.date || "",
+      month: getMonth(ml.date),
+      sector: "Területek / Gépek",
+      source: "Gépkarbantartás",
+      category: ml.type || "Szerviz / Alkatrész",
+      costType: "OPEX",
+      item: `${ml.machine || "Gép"} – ${ml.type || "Karbantartás"}`,
+      qtyText: ml.hours ? `${fmt(ml.hours, 0)} üó` : "1 alkalom",
+      amount: amt,
+      note: ml.note || "",
+      isLabor: false,
+      jumpTab: "machines",
+      jumpSub: ""
+    });
+  });
+
+  // 6. Saját munkadíjak (Állat / Kert / Feldolgozás)
+  (state.animalLog || []).forEach((l, idx) => {
+    if (!inYr(l.date)) return;
+    const amt = getWorkLaborCost(l);
+    if (amt <= 0) return;
+    items.push({
+      id: `w_ani_${idx}`,
+      date: l.date || "",
+      month: getMonth(l.date),
+      sector: "Állattenyésztés",
+      source: "Munkadíj",
+      category: "Állattenyésztés munkadíj",
+      costType: "OPEX",
+      item: `${l.work || "Állat munka"}${l.target ? " (" + l.target + ")" : ""}`,
+      qtyText: `${fmt(l.hours, 1)} óra × ${fmt(l.hourlyRate, 0)} Ft`,
+      amount: amt,
+      note: [l.machine ? "Gép: " + l.machine : "", l.note || ""].filter(Boolean).join(" • "),
+      isLabor: true,
+      jumpTab: "livestock",
+      jumpSub: "ls-log"
+    });
+  });
+  (state.gardenLog || []).forEach((l, idx) => {
+    if (!inYr(l.date)) return;
+    const amt = getWorkLaborCost(l);
+    if (amt <= 0) return;
+    items.push({
+      id: `w_gd_${idx}`,
+      date: l.date || "",
+      month: getMonth(l.date),
+      sector: "Kertészet",
+      source: "Munkadíj",
+      category: "Kertészet munkadíj",
+      costType: "OPEX",
+      item: `${l.work || "Kerti munka"}${l.bed ? " (" + l.bed + ")" : ""}`,
+      qtyText: `${fmt(l.hours, 1)} óra × ${fmt(l.hourlyRate, 0)} Ft`,
+      amount: amt,
+      note: [l.machine ? "Gép: " + l.machine : "", l.note || ""].filter(Boolean).join(" • "),
+      isLabor: true,
+      jumpTab: "garden",
+      jumpSub: "gd-log"
+    });
+  });
+  (state.procLog || []).forEach((l, idx) => {
+    if (!inYr(l.date)) return;
+    const amt = getWorkLaborCost(l);
+    if (amt <= 0) return;
+    items.push({
+      id: `w_pr_${idx}`,
+      date: l.date || "",
+      month: getMonth(l.date),
+      sector: "Feldolgozás",
+      source: "Munkadíj",
+      category: "Feldolgozás munkadíj",
+      costType: "OPEX",
+      item: `${l.work || "Feldolgozási munka"}${l.batch ? " (" + l.batch + ")" : ""}`,
+      qtyText: `${fmt(l.hours, 1)} óra × ${fmt(l.hourlyRate, 0)} Ft`,
+      amount: amt,
+      note: [l.machine ? "Gép: " + l.machine : "", l.note || ""].filter(Boolean).join(" • "),
+      isLabor: true,
+      jumpTab: "processing",
+      jumpSub: "pr-log"
+    });
+  });
+
+  items.sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+  return items;
+}
+
+function getFilteredExpenseLedger() {
+  const yr = state.financeViewYear || state.activeYear;
+  const all = getItemizedExpenses(expLedgerYearMode === "ALL" ? null : yr);
+  const q = String(expLedgerSearch || "").trim().toLowerCase();
+
+  const filtered = all.filter(it => {
+    if (!expLedgerIncludeLabor && it.isLabor) return false;
+    if (expLedgerMonth !== "ALL" && String(it.month) !== String(expLedgerMonth)) return false;
+    if (expLedgerSector !== "ALL" && it.sector !== expLedgerSector) return false;
+    if (expLedgerSource !== "ALL" && it.source !== expLedgerSource) return false;
+    if (expLedgerType !== "ALL" && it.costType !== expLedgerType) return false;
+    if (q) {
+      const hay = `${it.date} ${it.sector} ${it.source} ${it.category} ${it.item} ${it.note}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  return { yr, all, filtered };
+}
+
+function openExpenseLedgerFor(monthNum = "ALL", sector = "ALL", source = "ALL") {
+  expLedgerYearMode = "VIEW";
+  expLedgerMonth = monthNum === "ALL" ? "ALL" : String(monthNum);
+  expLedgerSector = sector || "ALL";
+  expLedgerSource = source || "ALL";
+  expLedgerType = "ALL";
+  switchTab("finance");
+  switchSub("finance", "fn-ledger");
+  renderExpenseLedger();
+}
+
+function resetExpenseLedgerFilters() {
+  expLedgerMonth = "ALL";
+  expLedgerSector = "ALL";
+  expLedgerSource = "ALL";
+  expLedgerType = "ALL";
+  expLedgerSearch = "";
+  renderExpenseLedger();
+}
+
+function onExpLedgerSearchInput(el) {
+  const pos = el.selectionStart;
+  expLedgerSearch = el.value;
+  renderExpenseLedger();
+  const inp = document.getElementById("expLedgerSearchInput");
+  if (inp) {
+    inp.focus();
+    try { inp.setSelectionRange(pos, pos); } catch (e) {}
+  }
+}
+
+function exportExpenseLedgerCsv() {
+  const { yr, filtered } = getFilteredExpenseLedger();
+  if (!filtered.length) { alert("Nincs exportálható tétel a jelenlegi szűréssel!"); return; }
+  const rows = [
+    ["Dátum", "Ágazat", "Forrás", "Kategória", "Típus", "Mire költöttük (Tétel)", "Mennyiség / Részletek", "Összeg (Ft)", "Megjegyzés"]
+  ];
+  let sum = 0;
+  filtered.forEach(it => {
+    sum += it.amount;
+    rows.push([it.date, it.sector, it.source, it.category, it.costType, it.item, it.qtyText, Math.round(it.amount), it.note]);
+  });
+  rows.push(["", "", "", "", "", "", "SZŰRT KIADÁSOK ÖSSZESEN:", Math.round(sum), ""]);
+  const csv = "\uFEFF" + rows.map(r => r.map(c => `"${String(c ?? "").replace(/"/g, '""')}"`).join(";")).join("\r\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  const tag = expLedgerYearMode === "ALL" ? "minden_ev" : String(yr);
+  a.download = `teteles_kiadasok_${tag}_${todayStr()}.csv`;
+  a.click();
+}
+
+function renderExpenseLedger() {
+  const el = document.getElementById("fn-ledger");
+  if (!el) return;
+  const monthNames = ["Január", "Február", "Március", "Április", "Május", "Június", "Július", "Augusztus", "Szeptember", "Október", "November", "December"];
+  const allSources = ["Takarmány beszerzés", "Kertészeti beszerzés", "Feldolgozási beszerzés", "Üzemeltetés / Rezsi", "Beruházás (CAPEX)", "Gépkarbantartás", "Munkadíj"];
+
+  const { yr, filtered } = getFilteredExpenseLedger();
+
+  let totAmt = 0, cashAmt = 0, laborAmt = 0, opexAmt = 0, capexAmt = 0;
+  const byCat = {};
+  const bySource = {};
+
+  filtered.forEach(it => {
+    totAmt += it.amount;
+    if (it.isLabor) laborAmt += it.amount; else cashAmt += it.amount;
+    if (it.costType === "CAPEX") capexAmt += it.amount; else opexAmt += it.amount;
+    const ck = `${it.category} (${it.source})`;
+    byCat[ck] = (byCat[ck] || 0) + it.amount;
+    bySource[it.source] = (bySource[it.source] || 0) + it.amount;
+  });
+
+  const sortedSources = Object.entries(bySource).sort((a, b) => b[1] - a[1]);
+  const sortedCats = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
+  const topCat = sortedCats[0] || null;
+
+  const sourceBreakdownHtml = sortedSources.length
+    ? sortedSources.map(([src, amt]) => {
+        const pct = totAmt > 0 ? Math.round((amt / totAmt) * 100) : 0;
+        const barCls = src.includes("CAPEX") ? "blue" : (src === "Munkadíj" ? "warn" : "");
+        return `<div class="cf-prog-card" style="cursor:pointer; border-color:${expLedgerSource === src ? 'var(--green)' : 'var(--border)'};" data-src="${esc(src)}" onclick="expLedgerSource=(expLedgerSource===this.dataset.src?'ALL':this.dataset.src);renderExpenseLedger();">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+            <b style="font-size:0.84rem; color:var(--green-dark);">${esc(src)}</b>
+            <span class="badge badge-blue">${pct}%</span>
+          </div>
+          <div class="cf-bar-track"><div class="cf-bar-fill ${barCls}" style="width:${pct}%"></div></div>
+          <div style="font-size:0.86rem; font-weight:700;">${fmt(amt, 0)} Ft</div>
+        </div>`;
+      }).join("")
+    : '<p class="hint" style="margin:0;">Nincs tétel a kiválasztott szűréshez.</p>';
+
+  const rowsHtml = filtered.length
+    ? filtered.map(it => {
+        const typeBadge = it.costType === "CAPEX"
+          ? '<span class="badge badge-capex">CAPEX</span>'
+          : '<span class="badge badge-opex">OPEX</span>';
+        const srcBadgeCls = it.isLabor ? "badge-warn" : (it.costType === "CAPEX" ? "badge-capex" : "badge-blue");
+        const jumpJs = it.jumpSub
+          ? `switchTab('${it.jumpTab}');switchSub('${it.jumpTab}','${it.jumpSub}');`
+          : `switchTab('${it.jumpTab}');`;
+        return `<tr>
+          <td style="white-space:nowrap;">${esc(it.date || "—")}</td>
+          <td><b>${esc(it.sector)}</b></td>
+          <td>
+            <span class="badge ${srcBadgeCls}">${esc(it.source)}</span>
+            <div class="hint" style="font-size:0.72rem; margin-top:2px;">${esc(it.category)}</div>
+          </td>
+          <td class="center">${typeBadge}</td>
+          <td><b>${esc(it.item)}</b></td>
+          <td class="num"><span class="hint">${esc(it.qtyText)}</span></td>
+          <td class="num"><b style="color:${it.costType === 'CAPEX' ? '#6b21a8' : 'var(--terra)'};">${fmt(it.amount, 0)} Ft</b></td>
+          <td><span class="hint">${esc(it.note)}</span></td>
+          <td class="center"><button class="btn btn-sm" title="Megnyitás a forrás táblázatban (szerkesztéshez)" onclick="${jumpJs}">↗️</button></td>
+        </tr>`;
+      }).join("")
+    : `<tr><td colspan="9" class="center hint" style="padding:18px;">Nincs a szűrésnek megfelelő kiadási tétel.</td></tr>`;
+
+  const hasFilters = expLedgerMonth !== "ALL" || expLedgerSector !== "ALL" || expLedgerSource !== "ALL" || expLedgerType !== "ALL" || !!expLedgerSearch;
+
+  el.innerHTML = `
+    <div class="kpi-grid">
+      <div class="kpi-card terra">
+        <div class="kpi-label">Szűrt kiadások összesen (${expLedgerYearMode === "ALL" ? "Minden év" : yr})</div>
+        <div class="kpi-val">${fmt(totAmt, 0)} Ft</div>
+        <div class="kpi-sub">${filtered.length} tétel a listában</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Kifizetett külső kiadások (számlák / beszerzés)</div>
+        <div class="kpi-val">${fmt(cashAmt, 0)} Ft</div>
+        <div class="kpi-sub">Saját munkadíj: ${fmt(laborAmt, 0)} Ft</div>
+      </div>
+      <div class="kpi-card blue">
+        <div class="kpi-label">OPEX (Működés) vs. CAPEX (Beruházás)</div>
+        <div class="kpi-val">${fmt(opexAmt, 0)} Ft</div>
+        <div class="kpi-sub">Beruházás (CAPEX): <b style="color:#6b21a8;">${fmt(capexAmt, 0)} Ft</b></div>
+      </div>
+      <div class="kpi-card amber">
+        <div class="kpi-label">Legnagyobb költési tételcsoport</div>
+        <div class="kpi-val" style="font-size:1.1rem;">${topCat ? esc(topCat[0]) : "—"}</div>
+        <div class="kpi-sub">${topCat ? fmt(topCat[1], 0) + " Ft (" + Math.round((topCat[1] / Math.max(1, totAmt)) * 100) + "%)" : "Nincs adat"}</div>
+      </div>
+    </div>
+
+    <div class="card" style="border-left:4px solid var(--terra);">
+      <div class="card-header">
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px;">
+          <h2>🧾 Tételes kiadási napló – Mire költöttünk?</h2>
+          <div class="year-stepper">
+            <button class="step-btn" onclick="expLedgerYearMode='VIEW';stepFinanceYear(-1)">◀</button>
+            <strong>${expLedgerYearMode === "ALL" ? "Minden" : yr}</strong>
+            <button class="step-btn" onclick="expLedgerYearMode='VIEW';stepFinanceYear(1)">▶</button>
+          </div>
+          <button class="btn btn-sm ${expLedgerYearMode === 'ALL' ? 'btn-primary' : ''}" onclick="expLedgerYearMode=(expLedgerYearMode==='ALL'?'VIEW':'ALL');renderExpenseLedger();">Minden év</button>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:6px;">
+          <button class="btn btn-sm btn-primary" onclick="exportExpenseLedgerCsv()">📥 Tételes CSV export</button>
+          <button class="btn btn-sm" onclick="window.print()">🖨️ Nyomtatás</button>
+          <button class="btn btn-sm" onclick="switchSub('finance','fn-expenses')">+ Új rezsi / CAPEX kiadás</button>
+        </div>
+      </div>
+
+      <p class="hint" style="margin-top:0;">Egyetlen, kereshető és szűrhető listában mutatja az <b>összes tényleges költést</b>: takarmány-, kertészeti és feldolgozási beszerzések, üzemeltetési rezsi, beruházások (CAPEX), gépjavítások és munkadíjak.</p>
+
+      <!-- SZŰRŐ SÁV -->
+      <div class="garden-toolbar" style="margin-bottom:12px;">
+        <input type="text" id="expLedgerSearchInput" value="${esc(expLedgerSearch)}" placeholder="🔍 Keresés tételre, kategóriára, megjegyzésre (pl. gázolaj, kukorica, pince)..." oninput="onExpLedgerSearchInput(this)" />
+        <select style="flex:0 1 150px;" onchange="expLedgerMonth=this.value;renderExpenseLedger();">
+          <option value="ALL" ${expLedgerMonth === "ALL" ? "selected" : ""}>Minden hónap</option>
+          ${monthNames.map((mn, i) => `<option value="${i + 1}" ${String(expLedgerMonth) === String(i + 1) ? "selected" : ""}>${mn}</option>`).join("")}
+        </select>
+        <select style="flex:0 1 170px;" onchange="expLedgerSector=this.value;renderExpenseLedger();">
+          <option value="ALL" ${expLedgerSector === "ALL" ? "selected" : ""}>Minden ágazat</option>
+          ${FINANCE_SECTORS.map(s => `<option value="${esc(s)}" ${expLedgerSector === s ? "selected" : ""}>${esc(s)}</option>`).join("")}
+        </select>
+        <select style="flex:0 1 185px;" onchange="expLedgerSource=this.value;renderExpenseLedger();">
+          <option value="ALL" ${expLedgerSource === "ALL" ? "selected" : ""}>Minden forrás</option>
+          ${allSources.map(s => `<option value="${esc(s)}" ${expLedgerSource === s ? "selected" : ""}>${esc(s)}</option>`).join("")}
+        </select>
+        <select style="flex:0 1 130px;" onchange="expLedgerType=this.value;renderExpenseLedger();">
+          <option value="ALL" ${expLedgerType === "ALL" ? "selected" : ""}>OPEX + CAPEX</option>
+          <option value="OPEX" ${expLedgerType === "OPEX" ? "selected" : ""}>Csak OPEX</option>
+          <option value="CAPEX" ${expLedgerType === "CAPEX" ? "selected" : ""}>Csak CAPEX</option>
+        </select>
+        <label style="display:inline-flex; align-items:center; gap:5px; font-size:0.82rem; font-weight:600; cursor:pointer; white-space:nowrap;">
+          <input type="checkbox" style="width:16px;height:16px;accent-color:var(--green);" ${expLedgerIncludeLabor ? "checked" : ""} onchange="expLedgerIncludeLabor=this.checked;renderExpenseLedger();" />
+          <span>Munkadíjak is</span>
+        </label>
+        ${hasFilters ? `<button class="btn btn-sm btn-danger" onclick="resetExpenseLedgerFilters()">Szűrők törlése ✕</button>` : ""}
+      </div>
+
+      <!-- FORRÁS SZERINTI VIZUÁLIS BONTÁS (KATTINTHATÓ) -->
+      <div class="cf-progress-grid" style="margin-bottom:14px;">${sourceBreakdownHtml}</div>
+
+      <!-- TÉTELES TÁBLÁZAT -->
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Dátum</th><th>Ágazat</th><th>Forrás / Kategória</th><th class="center">Típus</th>
+              <th>Mire költöttük (Tétel)</th><th class="num">Mennyiség / Részlet</th>
+              <th class="num">Összeg (Ft)</th><th>Megjegyzés</th><th class="center">Forrás</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml}
+            <tr class="total-row">
+              <td colspan="6">SZŰRT KIADÁSOK ÖSSZESEN (${filtered.length} tétel)</td>
+              <td class="num">${fmt(totAmt, 0)} Ft</td>
+              <td colspan="2"></td>
             </tr>
           </tbody>
         </table>
@@ -11096,6 +11716,7 @@ function renderOperatingExpenses() {
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           <button class="btn btn-primary" onclick="state.operatingExpenses.unshift({date:todayStr(),cat:'Gázolaj / Üzemanyag',costType:'OPEX',desc:'',amount:0,sector:'Általános / Vegyes',note:''});scheduleSave();renderAll();">+ Új OPEX kiadás</button>
           <button class="btn btn-amber" onclick="state.operatingExpenses.unshift({date:todayStr(),cat:'Beruházás / Fejlesztés (CAPEX)',costType:'CAPEX',desc:'',amount:0,sector:'Általános / Vegyes',note:''});scheduleSave();renderAll();">+ Új CAPEX beruházás</button>
+          <button class="btn" onclick="openExpenseLedgerFor('ALL','ALL')">🧾 Összes kiadás tételesen (Mire költöttünk?) →</button>
         </div>
       </div>
       <div class="table-wrap">
@@ -11606,7 +12227,7 @@ function kmDeleteOrder(orderId) {
 
 function kmRenderOrders() {
   const all = kmGetGroupedOrders();
-  const pending = all.filter(o => o.status === "Átadásra vár").length;
+  const pending = all.filter(o => o.status === "Átadásra vár" || o.status === "Előrendelés").length;
 
   const navBadge = document.getElementById("kamraNavBadge");
   if (navBadge) {
@@ -11631,8 +12252,8 @@ function kmRenderOrders() {
       const freqTag = o.freq > 1
         ? `<span class="badge badge-warn">🔄 ${o.freq} alkalmas bérlet</span>`
         : `<span class="badge badge-ok">1 alkalmas</span>`;
-      const stCls = o.status === "Átadásra vár" ? "badge-warn" : (o.status === "Fizetve" ? "badge-ok" : "badge-blue");
-      return `<div class="km-order-card">
+      const stCls = o.status === "Előrendelés" ? "badge-crit" : (o.status === "Átadásra vár" ? "badge-warn" : (o.status === "Fizetve" ? "badge-ok" : "badge-blue"));
+      return `<div class="km-order-card" style="${o.status === 'Előrendelés' ? 'border-left:4px solid var(--terra);' : ''}">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:6px; flex-wrap:wrap;">
           <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
             <span class="badge badge-blue">${esc(o.id)}</span>
@@ -11640,7 +12261,8 @@ function kmRenderOrders() {
             <span class="hint">${esc(o.date)}</span>
           </div>
           <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
-            <select style="width:auto; min-width:125px; padding:4px 7px; font-weight:700;" onchange="kmChangeOrderStatus('${esc(o.id)}', this.value)">
+            <select style="width:auto; min-width:130px; padding:4px 7px; font-weight:700;" onchange="kmChangeOrderStatus('${esc(o.id)}', this.value)">
+              <option value="Előrendelés" ${o.status === 'Előrendelés' ? 'selected' : ''}>⏳ Előrendelés</option>
               <option value="Átadásra vár" ${o.status === 'Átadásra vár' ? 'selected' : ''}>Átadásra vár</option>
               <option value="Fizetve" ${o.status === 'Fizetve' ? 'selected' : ''}>Fizetve</option>
               <option value="Teljesítve" ${o.status === 'Teljesítve' ? 'selected' : ''}>Teljesítve</option>
@@ -11663,7 +12285,7 @@ function kmRenderOrders() {
     }).join("");
   };
 
-  const statusBtns = ["ALL", "Átadásra vár", "Fizetve", "Teljesítve", "Előfizetés"].map(st => {
+  const statusBtns = ["ALL", "Előrendelés", "Átadásra vár", "Fizetve", "Teljesítve", "Előfizetés"].map(st => {
     const lbl = st === "ALL" ? `Összes (${all.length})` : `${st} (${all.filter(o => o.status === st).length})`;
     return `<button class="btn btn-sm ${kmOrderStatusFilter === st ? 'btn-primary' : ''}" onclick="kmSetOrderStatusFilter('${st}')">${lbl}</button>`;
   }).join("");
