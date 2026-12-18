@@ -479,6 +479,13 @@ function getFallbackState() {
       "Nyers tehéntej": 550, "Tyúktojás": 110,
       "Trappista sajt (félkemény)": 4800, "Füstölt parenyica": 5400, "Görög joghurt + kefir": 1400
     },
+    productOrderConfig: {
+      "Tyúktojás": { step: 10, unit: "db" },
+      "Kacsatojás": { step: 6, unit: "db" },
+      "Trappista sajt (félkemény)": { step: 0.5, unit: "kg" },
+      "Füstölt parenyica": { step: 0.5, unit: "kg" },
+      "Füstölt házi kolbász": { step: 0.5, unit: "kg" }
+    },
     basketTemplates: [
       { name: "Kis tanyasi csomag", price: 6500, items: [{ product: "Nyers tehéntej", qty: 2 }, { product: "Füstölt parenyica", qty: 0.4 }, { product: "Tyúktojás", qty: 10 }] },
       { name: "Nagy tanyasi csomag", price: 11800, items: [{ product: "Nyers tehéntej", qty: 4 }, { product: "Füstölt parenyica", qty: 0.8 }, { product: "Tyúktojás", qty: 20 }] }
@@ -607,6 +614,22 @@ function renderPlantSvg(name, stage) {
   if (s.includes("cékla")) return `<svg viewBox="0 0 64 64" fill="none">${soil}<path d="M32 30 C24 20 18 14 22 11 M32 30 C40 20 46 14 42 11" stroke="#4a7259" stroke-width="3" stroke-linecap="round"/><circle cx="32" cy="42" r="${ripe ? 12 : 8.5}" fill="${ripe ? '#8c2649' : '#b56982'}"/></svg>`;
   if (s.includes("paprika")) return `<svg viewBox="0 0 64 64" fill="none">${soil}<path d="M32 55 V20 M32 30 L22 25 M32 28 L42 24" stroke="#2d4c39" stroke-width="2.5" stroke-linecap="round"/><path d="M22 27 C17 27 16 40 21 44 C25 46 27 36 25 28 Z" fill="${ripe ? '#d94e34' : '#6ea168'}"/><path d="M42 26 C47 26 48 39 43 43 C39 45 37 35 39 27 Z" fill="${ripe ? '#e5a93c' : '#6ea168'}"/></svg>`;
   return `<svg viewBox="0 0 64 64" fill="none">${soil}<path d="M32 54 C14 52 10 34 20 24 C26 18 30 28 32 36 Z" fill="#4a7259"/><path d="M32 54 C50 52 54 34 44 24 C38 18 34 28 32 36 Z" fill="#2d4c39"/><path d="M32 54 C22 44 22 22 32 16 C42 22 42 44 32 54 Z" fill="${ripe ? '#79a886' : '#6b9679'}"/></svg>`;
+}
+
+function formatOrderStepQty(n) {
+  const v = Math.round((Number(n) || 0) * 100) / 100;
+  if (Math.abs(v - Math.round(v)) < 0.001) return fmt(v, 0);
+  if (Math.abs(v * 10 - Math.round(v * 10)) < 0.01) return fmt(v, 1);
+  return fmt(v, 2);
+}
+
+function getProductOrderCfg(prodName, defaultUnit = "db") {
+  const key = String(prodName || "").trim();
+  const cfg = (state.productOrderConfig && state.productOrderConfig[key]) || {};
+  const unit = (cfg.unit && String(cfg.unit).trim()) ? String(cfg.unit).trim() : (defaultUnit || "db");
+  const rawStep = Number(cfg.step);
+  const step = (rawStep > 0) ? rawStep : (unit === "kg" ? 0.5 : 1);
+  return { step, unit };
 }
 
 function buildCatalog() {
@@ -774,7 +797,13 @@ function buildCatalog() {
     });
   });
 
-  return items;
+  return items.map(it => {
+    const oCfg = getProductOrderCfg(it.name, it.unit);
+    return Object.assign({}, it, {
+      unit: oCfg.unit,
+      orderStep: oCfg.step
+    });
+  });
 }
 
 // ============================================================================
@@ -824,7 +853,9 @@ function renderCatalog() {
     const isStock = it.statusType === "stock";
     const bCls = isStock ? "badge-ok" : (it.statusType === "aging" ? "badge-terra" : (it.statusType === "growing" ? "badge-warn" : "badge-out"));
     const visual = it.isPlant ? renderPlantSvg(it.name, it.plantStage) : (it.emoji || "🧀");
-    const stepQty = (it.unit === "kg") ? 0.5 : 1;
+    const stepQty = Number(it.orderStep) > 0 ? Number(it.orderStep) : ((it.unit === "kg") ? 0.5 : 1);
+    const stepLabel = `${formatOrderStepQty(stepQty)} ${it.unit}`;
+    const stepPackPrice = it.price > 0 ? Math.round(it.price * stepQty) : 0;
     const cardCls = it.isBasket ? "prod-card basket" : (isStock ? "prod-card" : "prod-card preorder-card");
 
     return `<div class="${cardCls}">
@@ -849,6 +880,7 @@ function renderCatalog() {
       <div>
         <div class="price-row">
           <div class="price-val">${it.price > 0 ? fmt(it.price, 0) + " Ft" : "Egyeztetés szerint"} <span class="hint">/ ${esc(it.unit)}</span></div>
+          ${stepQty !== 1 ? `<span class="badge badge-sage" title="Rendelési egység">📦 ${esc(stepLabel)}${stepPackPrice > 0 ? ` (${fmt(stepPackPrice, 0)} Ft)` : ""}</span>` : ""}
         </div>
         <div style="margin-top:8px;">
           <button class="btn ${isStock ? 'btn-primary' : 'btn-terra'}" style="width:100%;"
@@ -860,7 +892,7 @@ function renderCatalog() {
             data-step="${stepQty}"
             data-preorder="${isStock ? '0' : '1'}"
             onclick="addToCartFromBtn(this)">
-            ${isStock ? '🛒 Kosárba' : '⏳ Előrendelés kosárba'}
+            ${isStock ? `🛒 Kosárba (+${esc(stepLabel)})` : `⏳ Előrendelés (+${esc(stepLabel)})`}
           </button>
         </div>
       </div>
@@ -933,7 +965,7 @@ function renderCartModal() {
     </div>
     <div style="display:flex; align-items:center; gap:6px;">
       <button class="btn btn-sm" onclick="stepCartItem(${idx}, -1)">−</button>
-      <b style="min-width:46px; text-align:center;">${fmt(it.qty, it.unit === 'kg' ? 1 : 0)} ${esc(it.unit)}</b>
+      <b style="min-width:56px; text-align:center;">${formatOrderStepQty(it.qty)} ${esc(it.unit)}</b>
       <button class="btn btn-sm" onclick="stepCartItem(${idx}, 1)">+</button>
     </div>
   </div>`).join("");

@@ -3612,6 +3612,13 @@ function getDefaultState() {
       "Görög joghurt + kefir": 1400,
       "Füstölt házi kolbász": 5200
     },
+    productOrderConfig: {
+      "Tyúktojás": { step: 10, unit: "db" },
+      "Kacsatojás": { step: 6, unit: "db" },
+      "Trappista sajt (félkemény)": { step: 0.5, unit: "kg" },
+      "Füstölt parenyica": { step: 0.5, unit: "kg" },
+      "Füstölt házi kolbász": { step: 0.5, unit: "kg" }
+    },
     basketTemplates: [
       {
         name: "Kis tanyasi csomag",
@@ -3949,6 +3956,7 @@ function migrateState(raw) {
   }
   if (!s.procRawPrices || typeof s.procRawPrices !== "object") s.procRawPrices = Object.assign({}, def.procRawPrices);
   if (!s.productPrices || typeof s.productPrices !== "object") s.productPrices = def.productPrices;
+  if (!s.productOrderConfig || typeof s.productOrderConfig !== "object") s.productOrderConfig = {};
   if (!Array.isArray(s.basketTemplates)) s.basketTemplates = def.basketTemplates;
   if (!Array.isArray(s.sales)) s.sales = def.sales;
   if (!Array.isArray(s.customers)) s.customers = def.customers;
@@ -9360,12 +9368,73 @@ function deleteSaleRow(idx) {
   if (typeof kmShowToast === "function") kmShowToast("Értékesítési tétel törölve (Kamrával szinkronizálva).", "ok");
 }
 
+const KAMRA_UNIT_CHOICES = ["kg", "L", "db", "csomag", "üveg", "pohár", "tekercs", "csomó", "láda"];
+
+function formatOrderStepQty(n) {
+  const v = Math.round((Number(n) || 0) * 100) / 100;
+  if (Math.abs(v - Math.round(v)) < 0.001) return fmt(v, 0);
+  if (Math.abs(v * 10 - Math.round(v * 10)) < 0.01) return fmt(v, 1);
+  return fmt(v, 2);
+}
+
+function getProductOrderCfg(prodName, defaultUnit = "db") {
+  const key = String(prodName || "").trim();
+  const cfg = (state.productOrderConfig && state.productOrderConfig[key]) || {};
+  const unit = (cfg.unit && String(cfg.unit).trim()) ? String(cfg.unit).trim() : (defaultUnit || "db");
+  const rawStep = Number(cfg.step);
+  const step = (rawStep > 0) ? rawStep : (unit === "kg" ? 0.5 : 1);
+  return { step, unit };
+}
+
+function setProductOrderStep(prodName, rawVal, fallbackUnit = "db") {
+  const key = String(prodName || "").trim();
+  if (!key) return;
+  if (!state.productOrderConfig || typeof state.productOrderConfig !== "object") state.productOrderConfig = {};
+  const prev = getProductOrderCfg(key, fallbackUnit);
+  const val = Number(String(rawVal).replace(",", "."));
+  const cleanStep = (val > 0) ? Math.round(val * 100) / 100 : prev.step;
+  state.productOrderConfig[key] = { step: cleanStep, unit: prev.unit };
+  scheduleSave(250);
+  renderSalesLogAndStock();
+  if (typeof kmUpdatePreviewDynamic === "function" && document.getElementById("kmPreviewGridContainer")) {
+    kmUpdatePreviewDynamic();
+  }
+}
+
+function setProductOrderUnit(prodName, newUnitVal, fallbackUnit = "db") {
+  const key = String(prodName || "").trim();
+  if (!key) return;
+  if (!state.productOrderConfig || typeof state.productOrderConfig !== "object") state.productOrderConfig = {};
+  const prev = getProductOrderCfg(key, fallbackUnit);
+  let chosen = String(newUnitVal || "").trim();
+  if (chosen === "__CUSTOM__") {
+    const custom = prompt(`Add meg az új mértékegységet a(z) „${key}” termékhez (pl. üveg, pohár, tálca, dkg):`, prev.unit);
+    if (!custom || !custom.trim()) {
+      renderSalesLogAndStock();
+      if (typeof kmUpdatePreviewDynamic === "function" && document.getElementById("kmPreviewGridContainer")) kmUpdatePreviewDynamic();
+      return;
+    }
+    chosen = custom.trim();
+  }
+  const cleanUnit = chosen || fallbackUnit || "db";
+  state.productOrderConfig[key] = { step: prev.step, unit: cleanUnit };
+  scheduleSave(250);
+  renderSalesLogAndStock();
+  if (typeof kmUpdatePreviewDynamic === "function" && document.getElementById("kmPreviewGridContainer")) {
+    kmUpdatePreviewDynamic();
+  }
+}
+
 function renderSalesLogAndStock() {
   const products = getSellableProducts();
   const hiddenCount = (state.hiddenProducts || []).length;
 
   const stockRows = products.map(pr => {
     const defPrice = Number(state.productPrices[pr.name]) || 0;
+    const oCfg = getProductOrderCfg(pr.name, pr.unit);
+    const uChoices = KAMRA_UNIT_CHOICES.includes(oCfg.unit) ? KAMRA_UNIT_CHOICES : [oCfg.unit, ...KAMRA_UNIT_CHOICES];
+    const uOpts = uChoices.map(u => `<option value="${esc(u)}" ${u === oCfg.unit ? "selected" : ""}>${esc(u)}</option>`).join("")
+      + `<option value="__CUSTOM__">Egyéni...</option>`;
     const bCls = pr.available <= 0 ? "badge-crit" : (pr.status === "Érlelés alatt" ? "badge-warn" : "badge-ok");
     const isHid = isProductHidden(pr.name);
     return `<tr class="${isHid ? 'hidden-prod-row' : ''}">
@@ -9381,6 +9450,12 @@ function renderSalesLogAndStock() {
       <td class="num">${fmt(pr.sold, 1)} ${esc(pr.unit)}</td>
       <td class="num"><b>${fmt(pr.available, 1)} ${esc(pr.unit)}</b></td>
       <td><input type="number" step="50" data-prod="${esc(pr.name)}" value="${defPrice}" onchange="state.productPrices[this.dataset.prod]=+this.value;scheduleSave();if(typeof kmRenderPreview==='function')kmRenderPreview();" /></td>
+      <td>
+        <div style="display:flex; gap:4px; align-items:center; min-width:140px;">
+          <input type="number" step="0.05" min="0.05" style="width:66px;" data-prod="${esc(pr.name)}" data-unit="${esc(pr.unit)}" value="${oCfg.step}" title="Hány egységgel lépjen a kosárba rakás / + gomb" onchange="setProductOrderStep(this.dataset.prod, this.value, this.dataset.unit)" />
+          <select style="width:auto; min-width:74px;" data-prod="${esc(pr.name)}" data-unit="${esc(pr.unit)}" onchange="setProductOrderUnit(this.dataset.prod, this.value, this.dataset.unit)">${uOpts}</select>
+        </div>
+      </td>
       <td class="center"><span class="badge ${bCls}">${esc(pr.status)}</span></td>
     </tr>`;
   }).join("");
@@ -9470,7 +9545,7 @@ function renderSalesLogAndStock() {
       </div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th class="center" title="Elrejtés a vásárlói Kamrából">🙈 Elrejtés</th><th>Termék neve</th><th>Forrás / Állapot</th><th class="num">Előállítva</th><th class="num">Értékesítve</th><th class="num">Elérhető készlet</th><th class="num">Alap egységár (Ft)</th><th class="center">Státusz</th></tr></thead>
+          <thead><tr><th class="center" title="Elrejtés a vásárlói Kamrából">🙈 Elrejtés</th><th>Termék neve</th><th>Forrás / Állapot</th><th class="num">Előállítva</th><th class="num">Értékesítve</th><th class="num">Elérhető készlet</th><th class="num">Alap egységár (Ft)</th><th>Rendelési egység (Kamra)</th><th class="center">Státusz</th></tr></thead>
           <tbody>${stockRows}</tbody>
         </table>
       </div>
@@ -12705,9 +12780,24 @@ function kmUpdatePreviewDynamic() {
           <div>⏱️ <b>A–Z munkaóra:</b> ${fmt(item.workHours, 2)} óra / ${esc(item.unit)} <span class="hint">(${esc(item.workText)})</span></div>
         </div>
       </div>
+      ${(() => {
+        const oCfg = getProductOrderCfg(item.name, item.unit);
+        const uChoices = KAMRA_UNIT_CHOICES.includes(oCfg.unit) ? KAMRA_UNIT_CHOICES : [oCfg.unit, ...KAMRA_UNIT_CHOICES];
+        const uOpts = uChoices.map(u => `<option value="${esc(u)}" ${u === oCfg.unit ? "selected" : ""}>${esc(u)}</option>`).join("")
+          + `<option value="__CUSTOM__">Egyéni...</option>`;
+        const packFt = item.price > 0 ? Math.round(item.price * oCfg.step) : 0;
+        return `<div style="background:var(--surface-alt); border:1px solid var(--border); border-radius:8px; padding:7px 9px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; font-size:0.78rem;">
+          <span style="font-weight:700; color:var(--text);">📦 Rendelési egység:</span>
+          <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+            <input type="number" step="0.05" min="0.05" style="width:66px; padding:3px 6px; font-size:0.82rem;" data-prod="${esc(item.name)}" data-unit="${esc(item.unit)}" value="${oCfg.step}" title="Ennyivel növekszik a kosár 1 kattintásra" onchange="setProductOrderStep(this.dataset.prod, this.value, this.dataset.unit)" />
+            <select style="width:auto; min-width:74px; padding:3px 6px; font-size:0.82rem;" data-prod="${esc(item.name)}" data-unit="${esc(item.unit)}" onchange="setProductOrderUnit(this.dataset.prod, this.value, this.dataset.unit)">${uOpts}</select>
+            ${packFt > 0 ? `<span class="hint">(${fmt(packFt, 0)} Ft / egység)</span>` : ""}
+          </div>
+        </div>`;
+      })()}
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; border-top:1px solid var(--border); padding-top:9px; flex-wrap:wrap;">
         <div>
-          <b style="color:var(--green-dark);">${item.price > 0 ? fmt(item.price, 0) + " Ft" : "Ár egyeztetés"}</b> <span class="hint">/ ${esc(item.unit)}</span>
+          <b style="color:var(--green-dark);">${item.price > 0 ? fmt(item.price, 0) + " Ft" : "Ár egyeztetés"}</b> <span class="hint">/ ${esc(getProductOrderCfg(item.name, item.unit).unit)}</span>
           <div class="hint">${item.isBasket ? "Előrendelhető" : `${fmt(item.available, item.unit === "db" ? 0 : 1)} ${esc(item.unit)} elérhető`}</div>
         </div>
         <label class="km-hide-check ${isHidden ? 'checked' : ''}" title="Pipáld be, ha nem szeretnéd, hogy a termék megjelenjen a vásárlói Kamra felületén">
