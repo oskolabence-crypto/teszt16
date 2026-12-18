@@ -1342,8 +1342,12 @@ function closeGdprModal() {
 function renderAll() {
   const gdpr = state.gdprConfig || {};
   if (gdpr.controllerName) {
+    const bTitle = document.getElementById("brandTitle");
+    if (bTitle) bTitle.textContent = `🌿 ${gdpr.controllerName} – Tanyasi Kamra`;
+    const bSub = document.getElementById("brandSub");
+    if (bSub && gdpr.address) bSub.textContent = `Termelői kínálat & előrendelés • ${gdpr.address}`;
     const fInfo = document.getElementById("footerInfo");
-    if (fInfo) fInfo.textContent = `${gdpr.controllerName} • ${gdpr.address || ""}`;
+    if (fInfo) fInfo.textContent = `${gdpr.controllerName}${gdpr.address ? " • " + gdpr.address : ""}`;
   }
   updateCartBadge();
   renderCatalog();

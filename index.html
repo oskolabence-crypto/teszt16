@@ -1970,7 +1970,8 @@
       <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
         <button class="btn btn-primary" onclick="openCloudModal()">⚙️ Google Táblázat link megadása / tesztelése</button>
         <button class="btn" onclick="copyScriptCode()">📋 Apps Script kód másolása</button>
-        <button class="btn" onclick="copyShareLink()">🔗 Megosztható link másolása (másik telefonra)</button>
+        <button class="btn" onclick="copyShareLink()">🔗 Saját link másolása (másik telefonodra)</button>
+        <button class="btn" onclick="copyCleanTemplateLink()" title="Ezt a linket küldd el másik gazdának: üres alapállapottal indul, és a saját Google Táblázatát köti rá">🌱 Üres rendszer-link másolása (másik gazdának)</button>
       </div>
       <div id="backupCloudInfo" class="hint"></div>
     </div>
@@ -1989,6 +1990,7 @@
           📤 Mentés visszatöltése (.json)
           <input type="file" accept=".json" style="display:none;" onchange="importJson(event)" />
         </label>
+        <button class="btn btn-amber" onclick="startEmptyDatabase()">🧹 Üres gazdaság indítása (tiszta lap, mintaadatok nélkül)</button>
         <button class="btn btn-danger" onclick="resetDefaults()">⚠️ Alapértelmezett mintaadatok visszaállítása</button>
       </div>
     </div>
@@ -3779,6 +3781,214 @@ function getDefaultState() {
   };
 }
 
+
+function getBlankState() {
+  const curYr = new Date().getFullYear();
+  const nextYr = curYr + 1;
+  const blankPlan = createEmptyCashflowPlan();
+  return {
+    updatedAt: new Date().toISOString(),
+    activeYear: curYr,
+    planYear: nextYr,
+    gardenViewYear: nextYr,
+    seedReservePct: 15,
+    gardenAreas: [
+      "1. Kertterület"
+    ],
+    haySplitLucerne: 65,
+    recipes: [
+      { code: "MARHA_CGF", name: "Szarvasmarha (CGF-es)", pct: [42, 22, 10, 0, 10, 12, 0, 0, 4] },
+      { code: "MARHA_KORPA", name: "Szarvasmarha (Búzakorpás)", pct: [45, 20, 10, 0, 11, 0, 10, 0, 4] },
+      { code: "SERTES_BORSO", name: "Sertés (Szójamentes/Borsós)", pct: [35, 32, 12, 14, 4, 0, 0, 0, 3] },
+      { code: "SERTES_SZOJA", name: "Sertés (Szójás)", pct: [38, 32, 12, 0, 3, 0, 0, 12, 3] },
+      { code: "BAROMFI_TOJO", name: "Baromfi (Vegyes / Tojó)", pct: [45, 10, 22, 8, 8, 0, 0, 0, 7] },
+      { code: "KECSKE", name: "Kecske abrak", pct: [40, 35, 10, 5, 6, 0, 0, 0, 4] }
+    ],
+    animalsByYear: {
+      [String(curYr)]: [],
+      [String(nextYr)]: []
+    },
+    archives: [],
+    feedAutoConfig: {
+      enabled: true,
+      startDate: todayStr(),
+      includeToday: false
+    },
+    feedStock: CORE_INGREDIENTS.map((name, idx) => ({
+      name,
+      unit: "kg",
+      opening: 0,
+      used: 0,
+      customNeed: 0,
+      dailyRate: 0,
+      coreIndex: idx
+    })),
+    feedPurchases: [],
+    animalProdCols: [
+      { key: "tehentej", label: "Tehéntej (L)", unit: "L", rawCategory: "Nyers tehéntej" },
+      { key: "kecsketej", label: "Kecsketej (L)", unit: "L", rawCategory: "Kecsketej" },
+      { key: "tyuktojas", label: "Tyúktojás (db)", unit: "db", rawCategory: "Tyúktojás" }
+    ],
+    animalProd: [],
+    reproLog: [],
+    healthLog: [],
+    gardenPlansByYear: {
+      [String(nextYr)]: []
+    },
+    defaultHourlyRate: 3000,
+    speciesCatalog: JSON.parse(JSON.stringify(DEFAULT_SPECIES_STAGES)),
+    animalLog: [],
+    gardenLog: [],
+    gardenInv: [
+      { name: "Komposzt", unit: "L", opening: 0, min: 0, unitPrice: 0 },
+      { name: "Szalma / Mulcs", unit: "bála", opening: 0, min: 0, unitPrice: 0 },
+      { name: "Palántaföld", unit: "L", opening: 0, min: 0, unitPrice: 0 },
+      { name: "Csepegtető szalag", unit: "m", opening: 0, min: 0, unitPrice: 0 }
+    ],
+    gardenPurchases: [],
+    gardenHarvest: [],
+    parcels: [],
+    grazingLog: [],
+    orchardLog: [],
+    finishedProducts: DEFAULT_FINISHED_PRODUCTS.slice(),
+    processing: [],
+    procLog: [],
+    procInv: [
+      { name: "Tejoltó (folyékony)", unit: "ml", opening: 0, min: 0, unitPrice: 0 },
+      { name: "Sajtkultúra (mezofil/termofil)", unit: "tasak", opening: 0, min: 0, unitPrice: 0 },
+      { name: "Sajtkészítő só", unit: "kg", opening: 0, min: 0, unitPrice: 0 },
+      { name: "Vákuumtasak / Sajtpapír", unit: "db", opening: 0, min: 0, unitPrice: 0 },
+      { name: "Üveg + csavaros tető (720 ml)", unit: "db", opening: 0, min: 0, unitPrice: 0 },
+      { name: "Termékcímke tekercs", unit: "tekercs", opening: 0, min: 0, unitPrice: 0 }
+    ],
+    procPurchases: [],
+    procAutoConfig: {
+      autoReadyOnDate: true,
+      autoDeductRecipes: true
+    },
+    seedlingSoilPerPlantL: 0.06,
+    milkAnomalyPct: 20,
+    rotationYears: 3,
+    animalCards: [],
+    niimbotConfig: {
+      widthMm: 50,
+      heightMm: 30,
+      density: 3,
+      labelType: 1,
+      copies: 1,
+      rotate90: false,
+      protocol: "auto",
+      fontScale: 1.0,
+      showBorder: true
+    },
+    haccpConfig: {
+      fridgeMaxC: 5,
+      cellarMinC: 10,
+      cellarMaxC: 14,
+      cellarMinHum: 75,
+      cellarMaxHum: 90,
+      defaultFridgeC: 4.0,
+      defaultCellarC: 12.0,
+      defaultCellarHum: 82
+    },
+    haccpLog: [],
+    ostermeloLimits: {
+      exemptLimitFt: 1936800,
+      flatTaxLimitFt: 38736000,
+      weeklyMilkL: 1400,
+      annualMilkL: 72800,
+      weeklyMeatKg: 50,
+      annualMeatKg: 2600,
+      targetMarginPct: 40
+    },
+    rawUnitCosts: {
+      "Nyers tehéntej": 350,
+      "Kecsketej": 600,
+      "Tyúktojás": 65
+    },
+    appLockConfig: {
+      enabled: false,
+      passwordHash: "",
+      hint: "",
+      rememberDays: 7
+    },
+    backupConfig: {
+      enabled: true,
+      folderName: "Tanya_Biztonsagi_Mentesek",
+      keepCount: 12,
+      lastBackupAt: "",
+      lastBackupFile: ""
+    },
+    notifyConfig: {
+      orderCustomerEmail: true,
+      orderAdminEmail: true,
+      eventCustomerEmail: true,
+      eventAdminEmail: true,
+      deliveryReminderSubject: "Holnap érkezik a tanyasi kosarad! ({zona})",
+      deliveryReminderBody: "Szia {nev}!\n\nHolnap érkezik a tanyasi kosarad ({kosar}, {db} db).\n\nNálad jelenleg {uveg} db üveg és {rekesz} db rekesz van kint – kérjük, készítsd ki őket a cseréhez!\n\nÜdvözlettel,\n{kuldo}"
+    },
+    calendarConfig: {
+      enabled: true,
+      useDedicatedCalendar: true,
+      calendarName: "Tanyasi Gazdaság",
+      calendarId: "",
+      includeRepro: true,
+      includeAging: true,
+      includeSeedlings: true,
+      includeMachines: true,
+      includeEvents: true,
+      reminderHoursBefore: 24
+    },
+    procRecipes: JSON.parse(JSON.stringify(getDefaultState().procRecipes)),
+    procRawPrices: {
+      "Nyers tehéntej": 350,
+      "Kecsketej": 600
+    },
+    productPrices: {},
+    productOrderConfig: {},
+    basketTemplates: [],
+    packingPlan: {},
+    sales: [],
+    financeViewYear: curYr,
+    customers: [],
+    emailConfig: {
+      enabled: true,
+      senderName: "Családi Gazdaság",
+      replyTo: "",
+      adminEmail: "",
+      cooldownDays: 6,
+      sendOnLastWeek: true,
+      sendOnUnpaid: false,
+      bankInfo: "Kedvezményezett: Családi Gazdaság\nSzámlaszám: 00000000-00000000-00000000\nKözlemény: Név + tanyasi kosár",
+      subject: "Közeleg a tanyasi kosár bérleted hosszabbítása ({kosar})",
+      body: "Szia {nev}!\n\nSzeretnénk jelezni, hogy a(z) {kosar} ({het}/{osszes}. hét) előfizetésed az utolsó hetedhez érkezett.\n\nHa szeretnéd folytatni a következő {osszes} hetes ciklust, jelezd vissza erre a levélre válaszolva, vagy utald át a díjat ({ar} Ft / csomag):\n\n{bank}\n\nÜdvözlettel,\n{kuldo}"
+    },
+    operatingExpenses: [],
+    machines: [],
+    machineLogs: [],
+    cashflowPlansByYear: {
+      [String(curYr)]: blankPlan
+    },
+    gdprConfig: {
+      controllerName: "Családi Őstermelői Gazdaság",
+      address: "",
+      email: "",
+      phone: "",
+      felir: ""
+    },
+    portalConfig: {
+      adminPinHash: "",
+      customerPortalUrl: ""
+    },
+    hiddenProducts: [],
+    hiddenSurplusCrops: [],
+    customerOrders: [],
+    surplusVotes: {},
+    customerFeedback: [],
+    events: []
+  };
+}
+
 function isValidRemoteState(obj) {
   return obj && (obj.animalsByYear || obj.animals2026);
 }
@@ -4110,22 +4320,30 @@ function initStorage() {
   try {
     const params = new URLSearchParams(window.location.search);
     const paramUrl = params.get("url");
+    const isCleanStart = params.get("clean") === "1";
     if (paramUrl && paramUrl.startsWith("https://script.google.com/")) {
       scriptUrl = paramUrl.trim();
       localStorage.setItem("tanya_script_url", scriptUrl);
+    } else if (isCleanStart && !localStorage.getItem("tanya_script_url")) {
+      scriptUrl = "";
     } else {
       scriptUrl = localStorage.getItem("tanya_script_url") || "";
     }
-    const cached = localStorage.getItem("tanya_state_v2");
-    if (cached) {
-      const parsed = JSON.parse(cached);
-      if (isValidRemoteState(parsed)) {
-        state = migrateState(parsed);
+    if (isCleanStart && !scriptUrl) {
+      state = migrateState(getBlankState());
+      try { localStorage.setItem("tanya_state_v2", JSON.stringify(state)); } catch (e2) {}
+    } else {
+      const cached = localStorage.getItem("tanya_state_v2");
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (isValidRemoteState(parsed)) {
+          state = migrateState(parsed);
+        } else {
+          state = migrateState(state);
+        }
       } else {
         state = migrateState(state);
       }
-    } else {
-      state = migrateState(state);
     }
   } catch (e) {}
   ostermeloFrom = `${state.activeYear}-01-01`;
@@ -12174,6 +12392,23 @@ function importJson(ev) {
     }
   };
   reader.readAsText(file);
+}
+
+function copyCleanTemplateLink() {
+  const cleanUrl = window.location.origin + window.location.pathname + "?clean=1";
+  navigator.clipboard.writeText(cleanUrl).then(() => {
+    alert("Az üres indítólink a vágólapra másolva!\n\n" + cleanUrl + "\n\nEzt küldd el a másik gazdának: amikor megnyitja, tiszta lappal indul, és a saját Google Táblázatát tudja rákötni.");
+  }).catch(() => {
+    prompt("Másold ki az üres indítólinket:", cleanUrl);
+  });
+}
+
+function startEmptyDatabase() {
+  if (!confirm("Biztosan törlöd az összes mintaadatot és tiszta, üres gazdasági táblázattal indulsz?\n\n(A receptsablonok és oszlopok megmaradnak, de minden állat-, kert-, gyártási, értékesítési és pénzügyi sor üres lesz.)")) return;
+  state = migrateState(getBlankState());
+  scheduleSave(250);
+  renderAll();
+  alert("Tiszta, üres adatbázis beállítva!");
 }
 
 function resetDefaults() {
