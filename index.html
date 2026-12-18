@@ -3708,6 +3708,7 @@ function getDefaultState() {
       customerPortalUrl: ""
     },
     hiddenProducts: [],
+    hiddenSurplusCrops: [],
     customerOrders: [],
     surplusVotes: {
       "Paradicsom": {
@@ -4056,6 +4057,7 @@ function migrateState(raw) {
   if (!s.portalConfig || typeof s.portalConfig !== "object") s.portalConfig = { adminPinHash: "", customerPortalUrl: "" };
   if (s.portalConfig.customerPortalUrl === undefined) s.portalConfig.customerPortalUrl = "";
   if (!Array.isArray(s.hiddenProducts)) s.hiddenProducts = [];
+  if (!Array.isArray(s.hiddenSurplusCrops)) s.hiddenSurplusCrops = [];
   if (!Array.isArray(s.customerOrders)) s.customerOrders = [];
   if (!Array.isArray(s.events)) s.events = def.events;
   if (!Array.isArray(s.customerFeedback)) s.customerFeedback = def.customerFeedback;
@@ -13013,6 +13015,13 @@ const KM_DEFAULT_SURPLUS_OPTS = {
   "Cékla": ["Savanyított cékla (köményes)", "Cékla chutney (almás-balzsamecetes)", "Fermentált (kovászolt) cékla"]
 };
 
+let kmShowNewSurplusForm = false;
+
+function kmIsSurplusCropHidden(crop) {
+  const low = String(crop || "").trim().toLowerCase();
+  return (state.hiddenSurplusCrops || []).some(x => String(x || "").trim().toLowerCase() === low);
+}
+
 function kmGetSurplusItems() {
   const soldMap = getSoldByProductMap();
   const procMap = {};
@@ -13027,12 +13036,29 @@ function kmGetSurplusItems() {
     if (!harv[k]) harv[k] = { crop: k, total: 0, unit: h.unit || "kg" };
     harv[k].total += Number(h.qty) || 0;
   });
+
   const out = [];
+  const seenLow = new Set();
+
+  // 1. Szüreti feleslegből származó (nem elrejtett) szavazások
   Object.values(harv).forEach(h => {
+    if (kmIsSurplusCropHidden(h.crop)) return;
     const used = (soldMap[h.crop] || 0) + (procMap[h.crop.toLowerCase()] || 0);
     const rem = Math.max(0, h.total - used);
-    if (rem > 0) out.push({ crop: h.crop, total: h.total, used, remaining: rem, unit: h.unit });
+    if (rem > 0) {
+      seenLow.add(h.crop.toLowerCase());
+      out.push({ crop: h.crop, total: h.total, used, remaining: rem, unit: h.unit, isCustom: false });
+    }
   });
+
+  // 2. Egyedi / manuálisan létrehozott vagy korábban mentett aktív szavazások
+  Object.keys(state.surplusVotes || {}).forEach(crop => {
+    const clean = String(crop || "").trim();
+    if (!clean || seenLow.has(clean.toLowerCase())) return;
+    seenLow.add(clean.toLowerCase());
+    out.push({ crop: clean, total: 0, used: 0, remaining: 0, unit: "", isCustom: true });
+  });
+
   return out;
 }
 
@@ -13044,23 +13070,78 @@ function kmAddSurplusOption(crop, idx) {
   if (!state.surplusVotes[crop]) state.surplusVotes[crop] = {};
   if (state.surplusVotes[crop][val] === undefined) state.surplusVotes[crop][val] = 0;
   inp.value = "";
-  scheduleSave();
+  scheduleSave(250);
   kmRenderSurplus();
   kmShowToast(`Új szavazási opció hozzáadva: ${val}`, "ok");
 }
 
 function kmDeleteSurplusOption(crop, opt) {
   if (!state.surplusVotes || !state.surplusVotes[crop]) return;
+  const keys = Object.keys(state.surplusVotes[crop]);
+  if (keys.length <= 1) {
+    kmDeleteSurplusPoll(crop);
+    return;
+  }
   delete state.surplusVotes[crop][opt];
-  scheduleSave();
+  scheduleSave(250);
   kmRenderSurplus();
+  kmShowToast("Opció törölve.", "warn");
+}
+
+function kmDeleteSurplusPoll(crop) {
+  if (!confirm(`Biztosan véglegesen törlöd a(z) „${crop}” szavazást?\n\nA szavazás a Gazda felületről és a vásárlói Kamra portálról is el lesz távolítva.`)) return;
+  if (state.surplusVotes && state.surplusVotes[crop] !== undefined) {
+    delete state.surplusVotes[crop];
+  }
+  if (!Array.isArray(state.hiddenSurplusCrops)) state.hiddenSurplusCrops = [];
+  if (!kmIsSurplusCropHidden(crop)) {
+    state.hiddenSurplusCrops.push(crop);
+  }
+  scheduleSave(250);
+  kmRenderSurplus();
+  kmShowToast(`🗑️ „${crop}” szavazás törölve!`, "warn");
+}
+
+function kmRestoreHiddenSurplusCrop(crop) {
+  state.hiddenSurplusCrops = (state.hiddenSurplusCrops || []).filter(
+    x => String(x || "").trim().toLowerCase() !== String(crop || "").trim().toLowerCase()
+  );
+  if (!state.surplusVotes) state.surplusVotes = {};
+  if (!state.surplusVotes[crop]) {
+    const def = KM_DEFAULT_SURPLUS_OPTS[crop] || ["Házi befőtt / savanyúság", "Fűszeres krém / szósz", "Aszalvány"];
+    state.surplusVotes[crop] = {};
+    def.forEach(o => state.surplusVotes[crop][o] = 0);
+  }
+  scheduleSave(250);
+  kmRenderSurplus();
+  kmShowToast(`✅ „${crop}” szavazás visszaállítva!`, "ok");
+}
+
+function kmCreateCustomSurplusPoll() {
+  const crop = (document.getElementById("kmNewSurpTitle")?.value || "").trim();
+  const optsRaw = (document.getElementById("kmNewSurpOpts")?.value || "").trim();
+  if (!crop) { alert("Add meg a szavazás tárgyát / termény nevét!"); return; }
+  const opts = optsRaw.split(/\r?\n|,/).map(s => s.trim()).filter(Boolean);
+  if (opts.length < 2) { alert("Adj meg legalább 2 választható opciót (vesszővel vagy új sorral elválasztva)!"); return; }
+
+  state.hiddenSurplusCrops = (state.hiddenSurplusCrops || []).filter(
+    x => String(x || "").trim().toLowerCase() !== crop.toLowerCase()
+  );
+  if (!state.surplusVotes) state.surplusVotes = {};
+  state.surplusVotes[crop] = {};
+  opts.forEach(o => { state.surplusVotes[crop][o] = 0; });
+
+  kmShowNewSurplusForm = false;
+  scheduleSave(250);
+  kmRenderSurplus();
+  kmShowToast(`🗳️ Új szavazás létrehozva: ${crop}`, "ok");
 }
 
 function kmResetSurplusVotes(crop) {
-  if (!confirm(`Nullázzam a(z) „${crop}” felesleg szavazatait?`)) return;
+  if (!confirm(`Nullázzam a(z) „${crop}” szavazatait?`)) return;
   if (state.surplusVotes && state.surplusVotes[crop]) {
     Object.keys(state.surplusVotes[crop]).forEach(k => state.surplusVotes[crop][k] = 0);
-    scheduleSave();
+    scheduleSave(250);
     kmRenderSurplus();
     kmShowToast("Szavazatok nullázva.", "ok");
   }
@@ -13073,6 +13154,28 @@ function kmRenderSurplus() {
     badge.textContent = list.length;
     badge.style.display = list.length > 0 ? "inline-block" : "none";
   }
+
+  const hiddenCrops = Array.isArray(state.hiddenSurplusCrops) ? state.hiddenSurplusCrops : [];
+
+  const newFormHtml = kmShowNewSurplusForm ? `
+    <div style="background:var(--surface-alt); border:1px solid var(--border); border-left:4px solid var(--green); border-radius:9px; padding:12px 14px; margin-bottom:14px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <b style="color:var(--green-dark);">➕ Új vásárlói szavazás létrehozása</b>
+        <button class="btn btn-sm" onclick="kmShowNewSurplusForm=false;kmRenderSurplus();">Bezárás ✕</button>
+      </div>
+      <div class="field-form-grid">
+        <div>
+          <label class="field-label">Termény / Téma neve *</label>
+          <input type="text" id="kmNewSurpTitle" placeholder="Pl. Sárgarépa, Alma, Következő heti sajt" />
+        </div>
+        <div>
+          <label class="field-label">Választható opciók (vesszővel elválasztva) *</label>
+          <input type="text" id="kmNewSurpOpts" placeholder="Pl. Házi almalé, Aszalt alma, Fahéjas almalekvár" />
+        </div>
+      </div>
+      <button class="btn btn-primary btn-sm" onclick="kmCreateCustomSurplusPoll()">💾 Szavazás közzététele</button>
+    </div>
+  ` : "";
 
   const cardsHtml = list.length ? list.map((it, idx) => {
     if (!state.surplusVotes) state.surplusVotes = {};
@@ -13092,42 +13195,64 @@ function kmRenderSurplus() {
           <b>${oIdx === 0 && cnt > 0 ? "🏆 " : ""}${esc(opt)}</b>
           <div style="display:flex; align-items:center; gap:8px;">
             <span><b>${pct}%</b> (${cnt} szavazat)</span>
-            <button class="btn btn-danger" style="padding:1px 6px;" title="Opció törlése" onclick="kmDeleteSurplusOption('${esc(it.crop)}','${esc(opt)}')">✕</button>
+            <button class="btn btn-danger" style="padding:1px 6px;" title="Opció törlése" data-crop="${esc(it.crop)}" data-opt="${esc(opt)}" onclick="kmDeleteSurplusOption(this.dataset.crop, this.dataset.opt)">✕</button>
           </div>
         </div>
         <div class="km-progress-track"><div class="km-progress-fill" style="width:${pct}%"></div></div>
       </div>`;
     }).join("");
 
+    const subText = it.isCustom
+      ? "Egyedi / kézzel létrehozott szavazás"
+      : `Szüret: ${fmt(it.total, 1)} ${esc(it.unit)} • Felhasznált/Eladott: ${fmt(it.used, 1)} ${esc(it.unit)}`;
+
     return `<div class="card" style="margin:0;">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
         <div style="display:flex; align-items:center; gap:10px;">
           <div class="km-visual-box" style="width:46px;height:46px;">${kmRenderPlantSvg(it.crop, 4)}</div>
           <div>
-            <strong style="font-size:0.98rem;">${esc(it.crop)} felesleg</strong>
-            <div class="hint">Szüret: ${fmt(it.total, 1)} ${esc(it.unit)} • Felhasznált/Eladott: ${fmt(it.used, 1)} ${esc(it.unit)}</div>
+            <strong style="font-size:0.98rem;">${esc(it.crop)} ${it.isCustom ? "szavazás" : "felesleg"}</strong>
+            <div class="hint">${subText}</div>
           </div>
         </div>
-        <span class="badge badge-warn">${fmt(it.remaining, 1)} ${esc(it.unit)} szabad</span>
+        <div style="display:flex; align-items:center; gap:6px;">
+          ${!it.isCustom ? `<span class="badge badge-warn">${fmt(it.remaining, 1)} ${esc(it.unit)} szabad</span>` : `<span class="badge badge-blue">Egyedi</span>`}
+          <button class="btn btn-danger" title="Teljes szavazás törlése" data-crop="${esc(it.crop)}" onclick="kmDeleteSurplusPoll(this.dataset.crop)">🗑️ Szavazás törlése</button>
+        </div>
       </div>
       ${rowsHtml}
-      <div style="display:flex; gap:6px; margin-top:10px;">
-        <input type="text" id="kmSurpOpt_${idx}" placeholder="Új feldolgozási opció hozzáadása..." />
-        <button class="btn btn-primary btn-sm" onclick="kmAddSurplusOption('${esc(it.crop)}', ${idx})">+ Opció</button>
-        <button class="btn btn-sm" onclick="kmResetSurplusVotes('${esc(it.crop)}')">🔄 Nullázás</button>
+      <div style="display:flex; gap:6px; margin-top:10px; flex-wrap:wrap;">
+        <input type="text" id="kmSurpOpt_${idx}" style="flex:1 1 170px;" placeholder="Új feldolgozási opció hozzáadása..." />
+        <button class="btn btn-primary btn-sm" data-crop="${esc(it.crop)}" onclick="kmAddSurplusOption(this.dataset.crop, ${idx})">+ Opció</button>
+        <button class="btn btn-sm" data-crop="${esc(it.crop)}" onclick="kmResetSurplusVotes(this.dataset.crop)">🔄 Nullázás</button>
       </div>
     </div>`;
-  }).join("") : `<p class="hint center" style="grid-column:1/-1; padding:24px 0;">Jelenleg nincs feldolgozásra váró szüreti felesleg (a Szüreti napló mínusz eladások és feldolgozás alapján).</p>`;
+  }).join("") : `<p class="hint center" style="grid-column:1/-1; padding:24px 0;">Jelenleg nincs aktív felesleg-szavazás. Új szavazást a jobb felső <b>➕ Új szavazás</b> gombbal hozhatsz létre.</p>`;
+
+  const hiddenBarHtml = hiddenCrops.length ? `
+    <div style="margin-top:14px; padding:10px 12px; background:var(--surface-alt); border:1px solid var(--border); border-radius:8px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; font-size:0.82rem;">
+      <div>
+        <b>🙈 Törölt / elrejtett szavazások (${hiddenCrops.length}):</b>
+        <span class="hint">${hiddenCrops.map(c => esc(c)).join(", ")}</span>
+      </div>
+      <div style="display:flex; flex-wrap:wrap; gap:6px;">
+        ${hiddenCrops.map(c => `<button class="btn btn-sm" data-crop="${esc(c)}" onclick="kmRestoreHiddenSurplusCrop(this.dataset.crop)">↺ ${esc(c)} visszaállítása</button>`).join("")}
+      </div>
+    </div>
+  ` : "";
 
   document.getElementById("km-surplus").innerHTML = `
     <div class="card">
       <div class="card-header">
         <div>
           <h2>🗳️ Terményfelesleg szavazások – Gazda áttekintő és opciókezelés</h2>
-          <span class="hint">Láthatod, mire szavaztak a vásárlók a Kamra portálon, új feldolgozási opciókat vehetsz fel, vagy nullázhatod az eredményeket.</span>
+          <span class="hint">Láthatod, mire szavaztak a vásárlók a Kamra portálon, új szavazást indíthatsz, opciókat adhatsz hozzá, vagy törölheted a lezárt szavazásokat.</span>
         </div>
+        <button class="btn btn-primary btn-sm" onclick="kmShowNewSurplusForm=!kmShowNewSurplusForm;kmRenderSurplus();">➕ Új szavazás</button>
       </div>
+      ${newFormHtml}
       <div class="km-two-col">${cardsHtml}</div>
+      ${hiddenBarHtml}
     </div>
   `;
 }

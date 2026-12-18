@@ -1160,7 +1160,12 @@ function renderSurplusTab() {
   const cont = document.getElementById("surplusContainer");
   if (!cont) return;
   const votesObj = state.surplusVotes || {};
-  const crops = Object.keys(votesObj);
+  const hiddenLow = new Set((state.hiddenSurplusCrops || []).map(x => String(x || "").trim().toLowerCase()));
+  const crops = Object.keys(votesObj).filter(c => {
+    if (hiddenLow.has(String(c || "").trim().toLowerCase())) return false;
+    const opts = votesObj[c];
+    return opts && typeof opts === "object" && Object.keys(opts).length > 0;
+  });
   let myVotes = {};
   try { myVotes = JSON.parse(localStorage.getItem(MY_VOTES_KEY) || "{}"); } catch (e) {}
 
